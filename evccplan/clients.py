@@ -150,10 +150,30 @@ class HAClient:
 
     def notify_entities(self) -> list:
         """[(entity_id, friendly name)] of all notify entities (for the routing matrix)."""
+        return self.entities("notify")
+
+    def entities(self, domain: str) -> list:
+        """[(entity_id, friendly name)] of all entities of one domain."""
         _, data = _request("GET", "%s/api/states" % self.url, self.headers, timeout=self.timeout)
         out = [(s["entity_id"], (s.get("attributes") or {}).get("friendly_name") or s["entity_id"])
-               for s in data or [] if isinstance(s, dict) and str(s.get("entity_id", "")).startswith("notify.")]
+               for s in data or [] if isinstance(s, dict) and str(s.get("entity_id", "")).startswith(domain + ".")]
         return sorted(out)
+
+    def climate_state(self, entity: str) -> dict:
+        """{"state", "current" (°C or None), "modes"} of a climate entity."""
+        _, data = _request("GET", "%s/api/states/%s" % (self.url, entity), self.headers, timeout=self.timeout)
+        attrs = (data or {}).get("attributes") or {}
+        cur = attrs.get("current_temperature")
+        return {"state": (data or {}).get("state"), "modes": attrs.get("hvac_modes") or [],
+                "current": float(cur) if isinstance(cur, (int, float)) and not isinstance(cur, bool) else None}
+
+    def climate_on(self, entity: str, temperature: float, modes: list) -> None:
+        mode = next((m for m in ("auto", "heat", "heat_cool") if m in modes), None)
+        if mode:
+            self.call_service("climate", "set_hvac_mode", {"entity_id": entity, "hvac_mode": mode})
+        else:
+            self.call_service("climate", "turn_on", {"entity_id": entity})
+        self.call_service("climate", "set_temperature", {"entity_id": entity, "temperature": temperature})
 
     def notify(self, entities: list, title: str, message: str) -> None:
         """notify.send_message with target entities (app push, Telegram, Alexa announcement ...)."""
@@ -213,6 +233,16 @@ class EvccClient:
         ts = when.astimezone(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
         _request("POST", "%s/api/vehicles/%s/plan/soc/%d/%s" % (
             self.url, self._vq(vehicle), soc, urllib.parse.quote(ts, safe="")), self.headers, timeout=self.timeout)
+
+    def set_mode(self, loadpoint: int, mode: str) -> None:
+        """loadpoint counts from 1."""
+        _request("POST", "%s/api/loadpoints/%d/mode/%s" % (self.url, loadpoint, self._vq(mode)), self.headers,
+                 timeout=self.timeout)
+
+    def set_limit_soc(self, loadpoint: int, soc: int) -> None:
+        """Session charge limit of a loadpoint; 0 removes it."""
+        _request("POST", "%s/api/loadpoints/%d/limitsoc/%d" % (self.url, loadpoint, soc), self.headers,
+                 timeout=self.timeout)
 
     def delete_plan(self, vehicle: str) -> None:
         _request("DELETE", "%s/api/vehicles/%s/plan/soc" % (self.url, self._vq(vehicle)),

@@ -65,6 +65,10 @@ charge_loss_margin: 0.15              # loss margin when recharging between appo
 chain_window_h: 5
 horizon_days: 6                       # evcc UI allows at most 6 days ahead
 run_every_min: 30
+# Preconditioning (only with a climate entity chosen per vehicle in the UI under Settings)
+precond_threshold_c: 15               # heat only when the car is colder than this
+precond_target_c: 20                  # one minute of lead per degree below this
+precond_heater_kw: 3                  # assumed heater power, adds charging time
 vehicle_limit_min: 100                # warn if the limit set in the car is below this
 live_poll_s: 10                       # live status: how often the UI status reads evcc /api/state (5 to 300 s, no planning run)
 

@@ -10,7 +10,7 @@ from .i18n import t
 CATEGORIES = ["plan", "plan_warn", "late", "unplugged", "carlimit", "outage"]
 # notice key prefix (text before the first ':') -> category
 PREFIX = {
-    "set": "plan", "del": "plan",
+    "set": "plan", "del": "plan", "precond": "plan", "precond_warn": "plan_warn",
     "addr": "plan_warn", "notarget": "plan_warn", "overlap": "plan_warn", "over100": "plan_warn",
     "unclear": "plan_warn", "tight": "plan_warn", "manual": "plan_warn", "noteffective": "plan_warn",
     "overrun": "late", "earlier": "late",

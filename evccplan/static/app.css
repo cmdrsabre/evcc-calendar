@@ -188,6 +188,9 @@ a.btn { text-decoration: none; color: inherit; }
 .seg-ctl button + button { border-left: 1px solid var(--line); }
 .seg-ctl button[aria-checked="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 650; }
 .seg-ctl button:not([aria-checked="true"]):hover { background: var(--card); }
+.precond { display: inline-flex; align-items: center; gap: .45em; font-size: .9rem; min-height: 2.2rem; cursor: pointer; }
+.precond[hidden] { display: none; }
+.group.climate .field.row input { width: min(20em, 60vw); text-align: left; }
 .ctl { display: grid; gap: .25em; font-size: .82rem; color: var(--muted); font-weight: 500; }
 .sel { width: auto; min-width: 12.5em; padding: .5em .7em; }
 .link { background: none; border: 0; color: var(--accent); cursor: pointer; padding: .5em .2em; font-weight: 550; }

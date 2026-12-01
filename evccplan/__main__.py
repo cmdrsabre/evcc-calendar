@@ -14,6 +14,7 @@ from . import config as cfgmod
 from .clients import EvccClient, HAClient, OrsClient
 from .live import LivePoller
 from .mqtt import MqttClient
+from .precondition import Preconditioner
 from .runner import Runner
 from .store import Store
 from .web import make_server
@@ -61,11 +62,13 @@ def main(argv=None) -> int:
     live.start()
     threading.Thread(target=make_server(runner, cfg, live).serve_forever, daemon=True).start()
     next_run = 0.0
+    precondition = Preconditioner(runner)
     while True:
         if time.monotonic() >= next_run:
             runner.run()
             next_run = time.monotonic() + cfg.run_every_min * 60
         runner.watch(live.snapshot())        # cached live view only, pushes but never plans
+        precondition.tick()                  # heating through Home Assistant, no planning
         time.sleep(60)
 
 

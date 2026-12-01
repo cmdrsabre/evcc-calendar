@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -11,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import __version__, i18n
+from . import __version__, i18n, precondition
 from .auth import MIN_LENGTH, SESSION_DAYS, Auth
 from .clients import ApiError
 from .live import LivePoller
@@ -198,6 +199,10 @@ def make_server(runner, cfg, live: LivePoller = None) -> ThreadingHTTPServer:
                 if not self._authed():
                     return self._json(401, {"error": self.T("api.login_required")})
                 return self._json(200, self._settings_dict())
+            if path == "/api/climate":
+                if not self._authed():
+                    return self._json(401, {"error": self.T("api.login_required")})
+                return self._json(200, self._climate_dict())
             if path == "/api/notify":
                 if not self._authed():
                     return self._json(401, {"error": self.T("api.login_required")})
@@ -282,6 +287,10 @@ def make_server(runner, cfg, live: LivePoller = None) -> ThreadingHTTPServer:
                 return self._json(202, {"ok": True})
             if path == "/api/override":
                 return self._override(data)
+            if path == "/api/climate":
+                return self._climate(data)
+            if path == "/api/precondition":
+                return self._precondition(data)
             if path == "/api/settings":
                 return self._settings(data)
             if path == "/api/notify":
@@ -294,6 +303,47 @@ def make_server(runner, cfg, live: LivePoller = None) -> ThreadingHTTPServer:
             st = runner.settings
             return {"values": st.values(), "defaults": st.base, "changed": st.changed(), "limits": st.limits(),
                     "languages": i18n.available(), "limit_entity": runner.cfg.limit_entity}
+
+        def _vehicles(self) -> dict:
+            """name -> title: what evcc reported in the last run, plus vehicles that already have an entity."""
+            known = {n: n for n in (runner.store.get("climate_entities") or {})}
+            known.update((runner.last() or {}).get("vehicles") or {})
+            return known
+
+        def _climate_dict(self) -> dict:
+            out = {"available": bool(cfg.ha_url and cfg.ha_token), "entities": [], "ha_error": None,
+                   "mapping": runner.store.get("climate_entities") or {},
+                   "vehicles": [{"name": n, "title": v} for n, v in sorted(self._vehicles().items())]}
+            if out["available"]:
+                try:
+                    out["entities"] = [{"id": e, "name": n} for e, n in runner.ha.entities("climate")]
+                except ApiError as exc:
+                    out["ha_error"] = str(exc)          # the entity can still be typed in
+            return out
+
+        def _climate(self, data: dict):
+            mapping = data.get("mapping")
+            known = self._vehicles()
+            if not isinstance(mapping, dict) or not all(
+                    n in known and isinstance(e, str) and (not e or re.fullmatch(precondition.ENTITY_PATTERN, e))
+                    for n, e in mapping.items()):
+                return self._json(400, {"error": self.T("api.climate_invalid")})
+            stored = dict(runner.store.get("climate_entities") or {})
+            stored.update(mapping)
+            runner.store.put("climate_entities", {n: e for n, e in stored.items() if e})
+            runs.request(force_dry=False)
+            self._json(200, self._climate_dict())
+
+        def _precondition(self, data: dict):
+            key, on = data.get("key"), data.get("on")
+            if not isinstance(key, str) or not isinstance(on, bool):
+                return self._json(400, {"error": self.T("api.invalid_values")})
+            item = next((i for i in (runner.last() or {}).get("items") or [] if i.get("key") == key), None)
+            if item is None:
+                return self._json(404, {"error": self.T("api.event_gone")})
+            precondition.set_switch(runner.store, key, on, item.get("start") or "")
+            runs.request(force_dry=False)        # the extra charging time changes the plan
+            self._json(202, {"ok": True})
 
         def _notify_dict(self) -> dict:
             ents, err = _notify_entities()

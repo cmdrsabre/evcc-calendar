@@ -603,7 +603,12 @@
     r.reset = el('button', 'link', t('ui.card.reset'));
     r.reset.type = 'button';
     r.reset.addEventListener('click', () => change(key, { mode: null, target: null }));
-    r.controls = el('div', 'controls', r.mode, lab, r.reset);
+    r.pre = el('input');
+    r.pre.type = 'checkbox';
+    r.pre.addEventListener('change', () => togglePrecond(key, r.pre));
+    r.preText = el('span');
+    r.preLab = el('label', 'precond', r.pre, r.preText);
+    r.controls = el('div', 'controls', r.mode, lab, r.preLab, r.reset);
 
     r.root.append(el('div', 'head', r.when, r.title, r.badge), r.meta, r.detail, r.charge, r.cp.root, r.controls);
     r.key = key;
@@ -685,6 +690,13 @@
     c.optAuto.textContent = auto != null ? t('ui.card.auto_pct', { n: auto }) : t(it.has_location ? 'ui.card.auto' : 'ui.card.pick');
     if (document.activeElement !== c.sel) c.sel.value = o.target == null ? '' : String(o.target);
     c.reset.hidden = !(o.mode || o.target != null);
+    const pc = it.precond;
+    c.preLab.hidden = !pc;
+    if (pc) {
+      if (document.activeElement !== c.pre) c.pre.checked = pc.on;
+      const from = pc.on && pc.lead_min > 0 ? new Date(d(it.depart).getTime() - pc.lead_min * 60000) : null;
+      c.preText.textContent = from ? t('ui.card.precond_from', { time: S.fmt.time.format(from) }) : t('ui.card.precond');
+    }
   }
 
   async function change(key, v) {
@@ -695,6 +707,14 @@
     $('progress').hidden = false;
     const r = await api('POST', '/api/override', { key, mode: v.mode, target: v.target });
     if (!r.ok) { delete S.pending[key]; toast(r.data.error || t('ui.err.override_save'), true); }
+    refresh();
+  }
+
+  async function togglePrecond(key, box) {
+    $('progress').hidden = false;
+    const r = await api('POST', '/api/precondition', { key, on: box.checked });
+    if (!r.ok) { box.checked = !box.checked; toast(r.data.error || t('ui.err.override_save'), true); }
+    box.blur();
     refresh();
   }
 
@@ -766,6 +786,7 @@
     ['charging', [['reserve_soc', 'pct'], ['unclear_cap_soc', 'pct'], ['charge_power_kw', 'kw'], ['charge_loss_margin', ''], ['vehicle_limit_min', 'pct'], ['limit_auto', '']]],
     ['trips', [['min_car_km', 'km'], ['manual_drive_min', 'min'], ['time_buffer_min', 'min'], ['charge_buffer_min', 'min'], ['cold_buffer_min', 'min'], ['chain_window_h', 'h']]],
     ['planning', [['horizon_days', 'days'], ['run_every_min', 'min'], ['ors_min_confidence', '']]],
+    ['precond', [['precond_threshold_c', 'c'], ['precond_target_c', 'c'], ['precond_heater_kw', 'kw']]],
     ['live', [['live_poll_s', 's']]],
     ['mqtt', [['mqtt_enabled', ''], ['mqtt_host', ''], ['mqtt_port', ''], ['mqtt_user', ''], ['mqtt_read', ''], ['mqtt_topic', ''],
               ['mqtt_publish', ''], ['mqtt_publish_topic', '']]],
@@ -858,6 +879,44 @@
     if (!r.ok) return toast(r.data.error || t('ui.err.settings_load'), true);
     if (!S.inputs) buildSettings(r.data);
     fillSettings(r.data);
+    const c = await api('GET', '/api/climate');
+    if (c.ok) renderClimate(c.data);
+  }
+
+  // One climate entity per evcc vehicle: pick from the list or type it (hidden entities).
+  function renderClimate(data) {
+    S.climate = data;
+    const old = $('climate-group');
+    if (old) old.remove();
+    if (!data.available || !data.vehicles.length) return;
+    const list = el('datalist');
+    list.id = 'climate-list';
+    data.entities.forEach((e) => { const o = el('option', null, e.name); o.value = e.id; list.append(o); });
+    const fs = el('fieldset', 'group climate', el('legend', null, t('ui.set.group.climate')), list);
+    fs.id = 'climate-group';
+    data.vehicles.forEach((v) => {
+      const inp = el('input');
+      inp.type = 'text';
+      inp.maxLength = 255;
+      inp.autocomplete = 'off';
+      inp.placeholder = 'climate.…';
+      inp.setAttribute('list', 'climate-list');
+      inp.value = data.mapping[v.name] || '';
+      inp.dataset.vehicle = v.name;
+      fs.append(el('label', 'field row', el('span', null, v.title), el('span', 'inp', inp)));
+    });
+    fs.append(el('p', 'hint', t('ui.set.climate_hint')));
+    if (data.ha_error) fs.append(el('p', 'form-error', data.ha_error));
+    $('settings-groups').append(fs);
+  }
+
+  function readClimate() {
+    const out = {};
+    document.querySelectorAll('#climate-group input').forEach((inp) => {
+      const v = inp.value.trim();
+      if (v !== (S.climate.mapping[inp.dataset.vehicle] || '')) out[inp.dataset.vehicle] = v;
+    });
+    return out;
   }
 
   async function saveSettings(ev) {
@@ -874,12 +933,22 @@
     if (JSON.stringify(rules) !== JSON.stringify(cur.rules)) values.rules = rules;
     const err = $('settings-error');
     err.hidden = true;
-    if (!Object.keys(values).length) return toast(t('ui.set.nothing'));
+    const mapping = readClimate();
+    if (!Object.keys(values).length && !Object.keys(mapping).length) return toast(t('ui.set.nothing'));
+    const fail = (r) => { err.textContent = r.data.error || t('ui.err.generic'); err.hidden = false; };
     $('settings-save').disabled = true;
-    const r = await api('POST', '/api/settings', { values });
+    if (Object.keys(mapping).length) {
+      const c = await api('POST', '/api/climate', { mapping });
+      if (!c.ok) { $('settings-save').disabled = false; return fail(c); }
+      renderClimate(c.data);
+    }
+    const r = Object.keys(values).length ? await api('POST', '/api/settings', { values }) : null;
     $('settings-save').disabled = false;
-    if (!r.ok) { err.textContent = r.data.error || t('ui.err.generic'); err.hidden = false; return; }
-    await afterSettings(r.data);
+    if (r && !r.ok) return fail(r);
+    if (r) {
+      await afterSettings(r.data);
+      if (values.language) loadSettings();     // the rebuilt form needs the climate group again
+    }
     toast(t('ui.set.saved'));
     refresh();
   }
