@@ -78,6 +78,15 @@ ics:
 - Works alone or next to `ha.calendar`. Without `ha.calendar` only the ICS feeds are read. Home Assistant is still needed for push, weather and the charge limit.
 - A feed that cannot be read falls back to its last state, like a Home Assistant calendar. Feeds are limited to 5 MB.
 
+### Preconditioning (optional)
+Needs Home Assistant with a `climate` entity of the car. Choose it per vehicle under Settings ("Climate entity per vehicle"); only the vehicle the service plans for (`evcc.vehicle`) is heated.
+- When: car plugged in and colder than `precond_threshold_c` (15). Lead = `precond_target_c` (20) minus temperature, in minutes (at most 60), before the departure (appointment start minus travel time, without `time_buffer_min`). The switch on each appointment turns it off for that one.
+- Temperature: the entity's `current_temperature`; many cars report none while the climate is off, then the forecast outside temperature plus an internal offset counts.
+- The command is sent once; the car ends the heating itself.
+- The charge plan gets extra time for `precond_heater_kw` (3).
+- While heating, once the plan target is reached, the loadpoint is set to `minpv` with a session limit of 100 % so the heater runs from the grid. Previous values come back when the climate reports off, the charge level rises by 2 points anyway, the car is unplugged, or 15 minutes after the departure.
+- With `dry_run: true` you only see what would happen.
+
 ### Raise the charge limit automatically
 If the charge limit set in the car is below `vehicle_limit_min`, the plan cannot be reached. With `ha.charge_limit.entity` (a `number` or `input_number` entity of your car integration, e.g. `number.ioniq_5_ac_charging_limit`) the service sets it to `ha.charge_limit.value` (default 100, range 50 to 100) via Home Assistant, once per plan. The switch `auto` (default `true`) can also be changed in the UI under Settings once an entity is configured.
 - Confirmation comes from evcc (`vehicleLimitSoc`), not from the Home Assistant entity: cloud-based vehicle integrations often need 10 to 60 minutes, and the HA Bluelink integration polls only about every 2 hours.
@@ -100,6 +109,7 @@ Only **one** instance may run live.
 - Overlapping car appointments are reported as a conflict: the first one is planned with enough charge for the longer of the overlapping trips.
 - Consecutive car appointments (≤ `chain_window_h` = 5 h from return to the next departure) form a chain (status "Folgetermin"): if the time at home is not enough to recharge, the target of the first appointment is raised. When there is no time to drive home in between (or the charge gained at home is worth less than the detour), the appointments form a tour: the legs are routed from one appointment to the next and the charge is planned for the whole tour once, instead of a round trip per appointment.
 - The service only changes plans it set itself. Manual one-time plans and all repeating plans are left untouched.
+- Preconditioning (if configured) also changes the loadpoint mode and session limit for the duration of the heating.
 
 ## Notifications
 Sent through `notify.send_message` in Home Assistant with target entities per level (`ha.notify_targets`):
@@ -172,7 +182,8 @@ the last one with bug fixes. Version 1.0 would be the open-source release.
 
 | Version | Highlights |
 |---|---|
-| [0.8.0](CHANGELOG.md#080) (current) | Optional MQTT: live status from evcc's topics instead of polling, next plan published for Home Assistant |
+| [0.8.1](CHANGELOG.md#081) (current) | Optional preconditioning through a Home Assistant climate entity, with extra charging time and minimum charging while heating |
+| [0.8.0](CHANGELOG.md#080) | Optional MQTT: live status from evcc's topics instead of polling, next plan published for Home Assistant |
 | [0.7.1](CHANGELOG.md#071) | Fix: OpenRouteService moved to `api.heigit.org`, geocoding and routes work again |
 | [0.7.0](CHANGELOG.md#070) | Lateness warnings respect the charge buffer, single status chip, evcc button, notification routing tab with quiet hours, car charge limit raised via Home Assistant |
 | [0.6.2](CHANGELOG.md#062) | Back-to-back appointments are planned as one tour with direct legs instead of a round trip each (far lower target), correct charge window for chained appointments |

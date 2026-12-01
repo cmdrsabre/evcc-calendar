@@ -58,6 +58,9 @@ class Config:
     charge_power_kw: float = 11.0
     charge_loss_margin: float = 0.15
     chain_window_h: float = 5.0
+    precond_threshold_c: float = 15.0   # precondition only when the car is colder than this
+    precond_target_c: float = 20.0      # temperature set on the climate entity
+    precond_heater_kw: float = 3.0      # assumed heater power, adds charging time
     horizon_days: int = 6
     run_every_min: int = 30
     vehicle_limit_min: int = 100
@@ -144,7 +147,7 @@ def from_dict(d: dict, env=_env) -> Config:
     c.temp_threshold_c = float(cons.get("temp_threshold_c", c.temp_threshold_c))
     for key in ("reserve_soc", "time_buffer_min", "charge_buffer_min", "cold_buffer_min", "charge_power_kw",
                 "charge_loss_margin", "chain_window_h", "retry_delay_s", "min_car_km", "manual_drive_min",
-                "notify_min_late_min"):
+                "notify_min_late_min", "precond_threshold_c", "precond_target_c", "precond_heater_kw"):
         if key in d:
             setattr(c, key, float(d[key]))
     for key in ("unclear_cap_soc", "horizon_days", "run_every_min", "vehicle_limit_min", "retries"):

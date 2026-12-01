@@ -98,6 +98,7 @@ class Item:
     tour_km: Optional[float] = None         # head only: total distance of the tour
     home_soc: Optional[float] = None        # expected state of charge when the unit (tour/appointment) is back home
     slack_min: float = 0.0           # charge buffer planned into ready_by (the real latest time is plan time + slack)
+    depart: Optional[datetime] = None   # leaving home: start minus travel time
 
 
 @dataclass

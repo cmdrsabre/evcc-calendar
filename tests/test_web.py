@@ -340,3 +340,22 @@ def test_notify_test_calls_fake_ha_and_rejects_unknown_entity(web):
     assert c.call("POST", "/api/notify/test", {"entity": "notify.extra"})[0] == 200
     assert len(srv.notified) == n + 1 and srv.targets[-1] == ["notify.extra"]
     assert c.call("POST", "/api/notify/test", {"entity": "notify.extra"})[0] == 429       # rate limit
+
+
+def test_climate_mapping_and_precondition_switch(web):
+    c, runner, srv, store, _ = web
+    assert c.call("GET", "/api/climate")[0] == 401
+    assert c.call("POST", "/api/precondition", {"key": "x", "on": False})[0] == 401
+    setup_login(c)
+    code, d, _ = c.call("GET", "/api/climate")
+    assert code == 200 and d["available"] and d["mapping"] == {} and d["vehicles"] == [{"name": "db:1", "title": "Ioniq 5"}]
+    for bad in ({"db:1": "switch.heater"}, {"db:9": "climate.car"}, {"db:1": 5}, None):
+        assert c.call("POST", "/api/climate", {"mapping": bad})[0] == 400
+    code, d, _ = c.call("POST", "/api/climate", {"mapping": {"db:1": "climate.car"}})    # not in the list: typed in
+    assert code == 200 and d["mapping"] == {"db:1": "climate.car"}
+    item = next(i for i in wait_idle(c)["items"] if i["precond"])
+    assert c.call("POST", "/api/precondition", {"key": item["key"], "on": "no"})[0] == 400
+    assert c.call("POST", "/api/precondition", {"key": item["key"], "on": False})[0] == 202
+    assert next(i for i in wait_idle(c)["items"] if i["key"] == item["key"])["precond"]["on"] is False
+    code, d, _ = c.call("POST", "/api/climate", {"mapping": {"db:1": ""}})
+    assert code == 200 and d["mapping"] == {}

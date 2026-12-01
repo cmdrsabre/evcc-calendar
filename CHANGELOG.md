@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+- Optional preconditioning through Home Assistant: choose a `climate` entity per evcc vehicle (Settings tab, pick from the list or type the id). Before an appointment, with the car plugged in and colder than 15 °C, the climate is switched on to 20 °C, one minute of lead per degree below the target, so it is warm when you leave (appointment start minus travel time). Sent once per appointment, never switched off by the service. Every eligible appointment has its own on/off switch (default on).
+- Without a reading from the climate entity, the forecast outside temperature plus an internal offset is used; the offset is adjusted from the first reading after switching on.
+- The charge plan gets extra time for the energy the heater takes (`precond_heater_kw`, default 3 kW).
+- While heating, evcc keeps charging at its minimum (mode `minpv`, session limit 100 %); the previous mode and limit are restored afterwards. In dry-run mode nothing is written.
+
 ## 0.8.0
 - Optional MQTT link (`evcc.mqtt`, also in the Settings tab; plain MQTT with user and password, the password only via environment variable `EVCC_MQTT_PASSWORD`).
 - Live status from evcc's retained MQTT topics instead of polling `/api/state`: updates arrive as soon as evcc publishes them. If MQTT does not deliver (broker down, wrong login, evcc offline), evcc is polled over HTTP as before and the live box says why. Topics with secrets (sponsor token, certificates, passwords) are never subscribed to or kept.

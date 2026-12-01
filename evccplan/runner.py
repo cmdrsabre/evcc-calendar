@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
-from . import address, calc, chargeview, planner
+from . import address, calc, chargeview, planner, precondition
 from .clients import (ApiError, EvccClient, EvccDown, HAClient, IcsClient, OrsClient, OrsDown,
                       forecast_temperature, straight_line_route)
 from .models import Event
@@ -227,6 +227,8 @@ class Runner:
                           "connected": lp.get("connected"), "mode": lp.get("mode"),
                           "plan": veh.get("plan"), "repeating": veh.get("repeatingPlans") or []}
 
+        res["vehicles"] = {n: (v or {}).get("title") or n for n, v in vehicles.items()}
+
         events, cal_notices = self._events(res, now)
         fallback = self._fallback_temp(state)
 
@@ -235,8 +237,21 @@ class Runner:
             return t if t is not None else fallback
 
         self.store.prune_overrides(_iso(now - timedelta(days=2)))
+        precondition.prune(self.store, _iso(now - timedelta(days=2)))
+        heats = bool(cfg.ha_url and cfg.ha_token and precondition.entity_for(self.store, name))
+        offset = precondition.offset_of(self.store)
+
+        def heating_lead(depart):
+            inside = precondition.inside_temp(None, temp_at(depart), offset)
+            return precondition.lead_min(inside, cfg.precond_threshold_c, cfg.precond_target_c)
+
+        def extra_charge(event, depart):
+            if not heats or precondition.switched_off(self.store, override_key(event)):
+                return 0.0
+            return precondition.charge_extra_min(heating_lead(depart), cfg)
+
         ev = planner.evaluate(events, now, cfg, float(capacity), min_soc, self.resolve, temp_at,
-                              self.store.overrides(), leg=self._route)
+                              self.store.overrides(), leg=self._route, extra_charge=extra_charge)
         notices = list(ev.notices) + cal_notices
         if self._ors_down:
             res["problems"].append(self._t("ors_down_problem"))
@@ -259,6 +274,11 @@ class Runner:
         action = planner.reconcile(ev.desired, current, last_set, now, cfg.language)
         ests = self._estimates(ev, state, lp, float(capacity))
         res["items"] = [_item_dict(i, ests.get(id(i))) for i in ev.items]
+        if heats:
+            for it, d in zip(ev.items, res["items"]):
+                if it.depart and it.status in precondition.ELIGIBLE and not it.leg_from:
+                    d["precond"] = {"on": not precondition.switched_off(self.store, d["key"]),
+                                    "outside_c": temp_at(it.depart), "lead_min": round(heating_lead(it.depart))}
         res["desired"] = None if not ev.desired else {
             "title": ev.desired.item.event.title, "soc": ev.desired.soc, "time": _iso(ev.desired.time),
             "capped_from": ev.desired.capped_from, "over100": ev.desired.over100}
@@ -627,4 +647,5 @@ def _item_dict(i, charge_est=None) -> dict:
         "leg_in_km": None if not i.leg_in else round(i.leg_in.distance_km, 1),
         "leg_in_min": None if not i.leg_in else round(i.leg_in.duration_min),
         "arrival_soc": _r1(i.arrival_soc),
+        "depart": _iso(i.depart), "precond": None,
     }
