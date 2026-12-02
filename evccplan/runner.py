@@ -377,6 +377,25 @@ class Runner:
         finally:
             self._lock.release()
 
+    def watch_limit(self, snap: dict) -> None:
+        """Push as soon as the car is plugged in with a charge limit below `vehicle_limit_min`, plan or not.
+        Works on the live poller's cached view; skipped while a run is busy."""
+        lp = (snap or {}).get("loadpoint") or {}
+        limit = lp.get("car_limit")
+        if (lp.get("connected") is not True or not isinstance(limit, (int, float)) or not 0 < limit < self.cfg.vehicle_limit_min
+                or self._watch_retry.get("carlimit", 0.0) > time.monotonic() or not self._lock.acquire(blocking=False)):
+            return
+        try:
+            out = {"notices": [], "problems": []}
+            self._send(out, [Notice("carlimit:plugged:%d" % limit, self._t(
+                "limit_plugged", limit="%d" % limit, min=self.cfg.vehicle_limit_min), ttl_hours=12)], self.cfg.dry_run)
+            if out["problems"]:                                    # push failed: do not retry every minute
+                self._watch_retry["carlimit"] = time.monotonic() + PUSH_RETRY_S
+        except Exception:                                          # the watcher must never break the service
+            log.exception("Limit watch failed")
+        finally:
+            self._lock.release()
+
     def _events(self, res: dict, now: datetime) -> tuple:
         """Read all calendars. A failing one falls back to its last state read; the others are planned regardless."""
         end = now + timedelta(days=self.cfg.horizon_days)

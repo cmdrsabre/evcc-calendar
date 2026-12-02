@@ -1,10 +1,11 @@
 # Changelog
 
 ## 0.8.1
+- A push goes out as soon as the car is plugged in with a charge limit below `vehicle_limit_min`, whether or not a charge is planned (at most every 12 h; before, only when a planned charge needed more).
 - Optional preconditioning through Home Assistant: choose a `climate` entity per evcc vehicle (Settings tab, pick from the list or type the id). Before an appointment, with the car plugged in and colder than 15 °C, the climate is switched on to 20 °C, one minute of lead per degree below the target, so it is warm when you leave (appointment start minus travel time). Sent once per appointment, never switched off by the service. Every eligible appointment has its own on/off switch (default on).
 - Without a reading from the climate entity, the forecast outside temperature plus an internal offset is used; the offset is adjusted from the first reading after switching on.
 - The charge plan gets extra time for the energy the heater takes (`precond_heater_kw`, default 3 kW).
-- While heating, evcc keeps charging at its minimum (mode `minpv`, session limit 100 %); the previous mode and limit are restored afterwards. In dry-run mode nothing is written.
+- While heating, evcc keeps charging at least at its minimum (`smart` with always charge "once", session limit 100 %; `minpv` on older evcc versions); the previous mode and limit are restored afterwards. In dry-run mode nothing is written.
 
 ## 0.8.0
 - Optional MQTT link (`evcc.mqtt`, also in the Settings tab; plain MQTT with user and password, the password only via environment variable `EVCC_MQTT_PASSWORD`).

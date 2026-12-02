@@ -84,11 +84,11 @@ Needs Home Assistant with a `climate` entity of the car. Choose it per vehicle u
 - Temperature: the entity's `current_temperature`; many cars report none while the climate is off, then the forecast outside temperature plus an internal offset counts.
 - The command is sent once; the car ends the heating itself.
 - The charge plan gets extra time for `precond_heater_kw` (3).
-- While heating, once the plan target is reached, the loadpoint is set to `minpv` with a session limit of 100 % so the heater runs from the grid. Previous values come back when the climate reports off, the charge level rises by 2 points anyway, the car is unplugged, or 15 minutes after the departure.
+- While heating, once the plan target is reached, the loadpoint is set to `smart` with "always charge" for this session (`minpv` on older evcc versions) and a session limit of 100 % so the heater runs from the grid. Previous values come back when the climate reports off, the charge level rises by 2 points anyway, the car is unplugged, or 15 minutes after the departure.
 - With `dry_run: true` you only see what would happen.
 
 ### Raise the charge limit automatically
-If the charge limit set in the car is below `vehicle_limit_min`, the plan cannot be reached. With `ha.charge_limit.entity` (a `number` or `input_number` entity of your car integration, e.g. `number.ioniq_5_ac_charging_limit`) the service sets it to `ha.charge_limit.value` (default 100, range 50 to 100) via Home Assistant, once per plan. The switch `auto` (default `true`) can also be changed in the UI under Settings once an entity is configured.
+If the charge limit set in the car is below `vehicle_limit_min`, the plan cannot be reached. You get a push as soon as the car is plugged in with such a limit. With `ha.charge_limit.entity` (a `number` or `input_number` entity of your car integration, e.g. `number.ioniq_5_ac_charging_limit`) the service sets it to `ha.charge_limit.value` (default 100, range 50 to 100) via Home Assistant, once per plan. The switch `auto` (default `true`) can also be changed in the UI under Settings once an entity is configured.
 - Confirmation comes from evcc (`vehicleLimitSoc`), not from the Home Assistant entity: cloud-based vehicle integrations often need 10 to 60 minutes, and the HA Bluelink integration polls only about every 2 hours.
 - If the limit is still too low after 3 hours, it is set once more; after that you get a push that it has to be changed by hand.
 - In dry-run mode nothing is set; the warning says what would happen.

@@ -67,7 +67,9 @@ def main(argv=None) -> int:
         if time.monotonic() >= next_run:
             runner.run()
             next_run = time.monotonic() + cfg.run_every_min * 60
-        runner.watch(live.snapshot())        # cached live view only, pushes but never plans
+        snap = live.snapshot()               # cached live view only, pushes but never plans
+        runner.watch(snap)
+        runner.watch_limit(snap)
         precondition.tick()                  # heating through Home Assistant, no planning
         time.sleep(60)
 

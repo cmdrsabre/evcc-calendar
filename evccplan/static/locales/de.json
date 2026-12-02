@@ -75,6 +75,7 @@
  "runner.limit_failed": "Setzen über Home Assistant fehlgeschlagen: {detail}",
  "runner.limit_gave_up": "Das Ladelimit im Auto lässt sich nicht automatisch ändern (steht auf {limit} %). Bitte in der App oder im Auto anpassen.",
  "runner.limit_ok": "Das Ladelimit im Auto steht jetzt auf {limit} %.",
+ "runner.limit_plugged": "Auto angesteckt, aber das Ladelimit steht auf {limit} % (sollte mindestens {min} % sein). Bitte im Auto oder in der App auf 100 % stellen, sonst kann eine spätere Ladung zu früh enden.",
  "runner.limit_retry": "Das Ladelimit steht nach {hours} h immer noch auf {limit} %. Neuer Versuch, es auf {value} % zu setzen.",
  "runner.limit_trying": "Es wird versucht, das Limit über Home Assistant auf {value} % zu setzen; die Bestätigung kommt, sobald evcc den neuen Wert meldet.",
  "runner.manual_plan": "In evcc steht ein manuell gesetzter Plan ({soc} % bis {time}). Der Dienst ändert ihn nicht. Gewünscht wäre {want_soc} % bis {want_time} für '{title}'.",
