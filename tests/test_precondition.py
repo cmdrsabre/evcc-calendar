@@ -38,6 +38,10 @@ class Car:
         self.calls.append(("mode", lp, mode))
         self.lp["mode"] = mode
 
+    def set_always_charge(self, lp, value):
+        self.calls.append(("always", lp, value))
+        self.lp["alwaysCharge"] = value
+
     def set_limit_soc(self, lp, soc):
         self.calls.append(("limit", lp, soc))
         self.lp["limitSoc"] = soc
@@ -80,6 +84,24 @@ def test_heats_once_keeps_charging_and_restores_when_climate_stops():
     assert car.calls[3:] == [("mode", 1, "pv"), ("limit", 1, 0)]
     p.tick()
     assert len(car.calls) == 5 and not store.get("precond_active")     # never a second time
+
+
+@pytest.mark.parametrize("mode, always, expected, after", [
+    ("smart", "off", [("always", 1, "once")], ("smart", "off")),
+    ("off", "off", [("mode", 1, "smart"), ("always", 1, "once")], ("off", "off")),
+    ("smart", "on", [], ("smart", "on")),                              # already always charging: stays
+    ("now", "off", [], ("now", "off")),
+])
+def test_current_evcc_uses_always_charge_once(mode, always, expected, after):
+    car, store, clock, p = setup()
+    car.lp.update(mode=mode, alwaysCharge=always)
+    p.tick()
+    assert car.calls[1:] == expected + [("limit", 1, 100)]
+    car.climate["state"] = "auto"
+    p.tick()
+    car.climate["state"] = "off"
+    p.tick()
+    assert (car.lp["mode"], car.lp["alwaysCharge"], car.lp["limitSoc"]) == (*after, 0)
 
 
 @pytest.mark.parametrize("change", ["unplugged", "soc_rises", "timeout", "switched_off"])
@@ -159,6 +181,8 @@ def test_evcc_write_paths(env):
     evcc = EvccClient(srv.url, "tok")
     evcc.set_mode(1, "minpv")
     evcc.set_limit_soc(1, 100)
+    evcc.set_always_charge(1, "once")
     HAClient(srv.url, "tok").climate_on("climate.car", 20, ["off", "auto"])
     assert [c[1] for c in srv.calls] == ["/api/loadpoints/1/mode/minpv", "/api/loadpoints/1/limitsoc/100",
+                                         "/api/loadpoints/1/alwayscharge/once",
                                          "/api/services/climate/set_hvac_mode", "/api/services/climate/set_temperature"]

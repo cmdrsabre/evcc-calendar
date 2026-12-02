@@ -75,6 +75,7 @@
  "runner.limit_failed": "Setting it via Home Assistant failed: {detail}",
  "runner.limit_gave_up": "The car's charge limit cannot be changed automatically (still {limit} %). Please change it in the app or the car.",
  "runner.limit_ok": "The charge limit in the car is now {limit} %.",
+ "runner.limit_plugged": "Car plugged in, but its charge limit is {limit} % (should be at least {min} %). Please set it to 100 % in the car or its app, otherwise a later charge may stop early.",
  "runner.limit_retry": "The charge limit is still {limit} % after {hours} h. Trying again to set it to {value} %.",
  "runner.limit_trying": "Trying to set the limit to {value} % via Home Assistant; you get a confirmation once evcc reports the new value.",
  "runner.manual_plan": "evcc has a manually set plan ({soc} % by {time}). The service will not change it. The desired plan would be {want_soc} % by {want_time} for '{title}'.",

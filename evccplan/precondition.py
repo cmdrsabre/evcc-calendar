@@ -1,8 +1,8 @@
 """Preconditioning: heat the car through a Home Assistant climate entity before an appointment, while it is plugged in.
 
 The heating command is sent exactly once per appointment and never switched off (the car does that itself).
-While it heats, evcc keeps charging at its minimum (mode "minpv", session limit 100 %); the previous values are
-restored afterwards. `Preconditioner.tick()` runs once a minute, next to `Runner.watch`.
+While it heats, evcc keeps charging at least at its minimum (mode "smart" with "always charge once", session limit
+100 %; "minpv" on evcc versions without always charge); the previous values are restored afterwards. `Preconditioner.tick()` runs once a minute, next to `Runner.watch`.
 """
 from __future__ import annotations
 
@@ -52,6 +52,19 @@ def charge_extra_min(lead: float, cfg) -> float:
         return 0.0
     raw = lead * cfg.precond_heater_kw / (cfg.charge_power_kw * (1.0 - min(cfg.charge_loss_margin, 0.9)))
     return 5.0 * math.ceil(raw / 5.0 - 1e-9)
+
+
+def _hold_plan(lp: dict) -> dict:
+    """What to change so the loadpoint charges at least at minimum power. "mode"/"always" hold the previous value
+    to restore, None = leave alone (more charging is never undone).
+
+    Since evcc has "always charge", "minpv" is only an alias that leaves the mode at "smart", so it must not be used there.
+    """
+    mode, ac = lp.get("mode"), lp.get("alwaysCharge")
+    set_mode = "minpv" if ac is None else "smart"
+    keep = (None, "now", set_mode)
+    return {"set_mode": set_mode, "mode": None if mode in keep else mode,
+            "always": "off" if ac == "off" and mode != "now" else None}
 
 
 # ---------------------------------------------------------------- Stored choices
@@ -221,13 +234,13 @@ class Preconditioner:
         if not hold:
             if lp.get("charging") is True and target is not None and soc is not None and soc < target:
                 return                          # still charging towards the plan target: leave evcc alone
-            mode, limit = lp.get("mode"), _num(lp.get("limitSoc"))
-            hold = a["hold"] = {"mode": None if mode in ("minpv", "now", None) else mode,   # more charging is never undone
-                                "limit": int(limit or 0), "ref_soc": soc, "engaged": False}
+            hold = a["hold"] = dict(_hold_plan(lp), limit=int(_num(lp.get("limitSoc")) or 0), ref_soc=soc, engaged=False)
             r.store.put("precond_active", a)    # remember the old values before changing them
         if not hold["engaged"]:
             if hold["mode"]:
-                r.evcc.set_mode(a["lp"] + 1, "minpv")
+                r.evcc.set_mode(a["lp"] + 1, hold["set_mode"])
+            if hold["always"]:
+                r.evcc.set_always_charge(a["lp"] + 1, "once")
             r.evcc.set_limit_soc(a["lp"] + 1, 100)
             hold["engaged"] = True
             r.store.put("precond_active", a)
@@ -237,7 +250,9 @@ class Preconditioner:
         """Back to the old mode and session limit, but only where our value is still set. Raises to retry later."""
         hold = a["hold"]
         if hold:
-            if hold["mode"] and lp.get("mode") == "minpv":
+            if hold["always"] and lp.get("alwaysCharge") == "once":
+                self.runner.evcc.set_always_charge(a["lp"] + 1, hold["always"])
+            if hold["mode"] and lp.get("mode") == hold["set_mode"]:
                 self.runner.evcc.set_mode(a["lp"] + 1, hold["mode"])
             if _num(lp.get("limitSoc")) == 100 and hold["limit"] != 100:
                 self.runner.evcc.set_limit_soc(a["lp"] + 1, hold["limit"])

@@ -795,3 +795,16 @@ def test_quiet_hours_hold_warning_but_not_error_and_release_later(env):
     runner.run()
     assert len([m for m in srv.notified if "Ladelimit im Auto" in m]) == 1
     assert store.get("notify_held") is None
+
+
+def test_watch_limit_warns_at_once_when_plugged_in_below_minimum(env):
+    srv, cfg, runner, state, ors, store = env
+    cfg.vehicle_limit_min = 100
+    snap = lambda **lp: {"loadpoint": {"connected": True, "car_limit": 80, **lp}}
+    runner.watch_limit(snap(connected=False))
+    runner.watch_limit(snap(car_limit=100))
+    runner.watch_limit({"loadpoint": {"connected": True}})                # limit unknown
+    assert srv.notified == []
+    runner.watch_limit(snap())
+    runner.watch_limit(snap())                                            # same occasion: only once
+    assert len([m for m in srv.notified if "80 %" in m]) == 1

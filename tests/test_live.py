@@ -36,7 +36,7 @@ class FakeEvcc:
 # ------------------------------------------------------------------ parser
 def test_parse_state_with_pv_and_grid_values():
     out = parse_state(fixture("evcc_state_pv.json"), "db:1")
-    assert out["loadpoint"] == {"connected": True, "charging": True, "power_kw": 6.42, "soc": 63.4, "energy_kwh": 12.35}
+    assert out["loadpoint"] == {"connected": True, "charging": True, "power_kw": 6.42, "soc": 63.4, "energy_kwh": 12.35, "car_limit": 100.0}
     assert out["site"] == {"pv_kw": 4.21, "grid_kw": -2.55, "home_kw": 0.83}      # grid < 0: feeding in
 
 

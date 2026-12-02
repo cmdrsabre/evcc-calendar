@@ -239,6 +239,11 @@ class EvccClient:
         _request("POST", "%s/api/loadpoints/%d/mode/%s" % (self.url, loadpoint, self._vq(mode)), self.headers,
                  timeout=self.timeout)
 
+    def set_always_charge(self, loadpoint: int, value: str) -> None:
+        """off | on | once (evcc resets "once" when the car is unplugged)."""
+        _request("POST", "%s/api/loadpoints/%d/alwayscharge/%s" % (self.url, loadpoint, self._vq(value)), self.headers,
+                 timeout=self.timeout)
+
     def set_limit_soc(self, loadpoint: int, soc: int) -> None:
         """Session charge limit of a loadpoint; 0 removes it."""
         _request("POST", "%s/api/loadpoints/%d/limitsoc/%d" % (self.url, loadpoint, soc), self.headers,
