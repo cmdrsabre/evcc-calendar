@@ -24,7 +24,7 @@ FIELDS = {
     "vehicle_limit_min": (int, 0, 100), "live_poll_s": (int, MIN_INTERVAL_S, MAX_INTERVAL_S),
     "mqtt_port": (int, 1, 65535), "horizon_days": (int, 1, 14), "run_every_min": (int, 5, 240), "ors_min_confidence": (float, 0, 1),
 }
-BOOLS = {"limit_auto", "mqtt_enabled", "mqtt_read", "mqtt_publish"}
+BOOLS = {"limit_auto", "mqtt_enabled", "mqtt_read", "mqtt_publish", "mqtt_control"}
 # name -> (pattern, max length); empty is allowed for host and user (feature off / no login)
 STRINGS = {"mqtt_host": (r"[A-Za-z0-9.\-:\[\]_]*", 253), "mqtt_user": (r"[^\x00-\x1f\x7f]*", 64),
            "mqtt_topic": (r"[A-Za-z0-9_\-]+(/[A-Za-z0-9_\-]+)*", 64),

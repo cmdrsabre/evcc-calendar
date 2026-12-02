@@ -789,7 +789,7 @@
     ['precond', [['precond_threshold_c', 'c'], ['precond_target_c', 'c'], ['precond_heater_kw', 'kw']]],
     ['live', [['live_poll_s', 's']]],
     ['mqtt', [['mqtt_enabled', ''], ['mqtt_host', ''], ['mqtt_port', ''], ['mqtt_user', ''], ['mqtt_read', ''], ['mqtt_topic', ''],
-              ['mqtt_publish', ''], ['mqtt_publish_topic', '']]],
+              ['mqtt_publish', ''], ['mqtt_publish_topic', ''], ['mqtt_control', '']]],
   ];
 
   // Language name in its own language (fallback: the code).

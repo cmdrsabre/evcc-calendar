@@ -42,6 +42,7 @@ class Config:
     mqtt_read: bool = True           # take the live status from evcc's MQTT topics instead of polling
     mqtt_publish: bool = False       # publish the next plan
     mqtt_publish_topic: str = "evcc-calendar"
+    mqtt_control: bool = False       # accept commands from Home Assistant (needs publish)
     ors_key: str = ""
     ors_min_confidence: float = 0.7
     warm: float = 20.0
@@ -135,6 +136,7 @@ def from_dict(d: dict, env=_env) -> Config:
     c.mqtt_topic = str(mq.get("topic") or c.mqtt_topic).strip("/")
     c.mqtt_read = bool(mq.get("read_evcc", c.mqtt_read))
     c.mqtt_publish = bool(mq.get("publish", c.mqtt_publish))
+    c.mqtt_control = bool(mq.get("control", c.mqtt_control))
     c.mqtt_publish_topic = str(mq.get("publish_topic") or c.mqtt_publish_topic).strip("/")
     if c.mqtt_enabled and not c.mqtt_host:
         log.warning("evcc.mqtt.enabled is set but evcc.mqtt.host is empty, MQTT stays off")

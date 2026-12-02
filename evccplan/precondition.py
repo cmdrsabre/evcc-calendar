@@ -193,6 +193,7 @@ class Preconditioner:
                   # once the charge deadline has passed the item is "zu_spaet" and has no chain target any more
                   "target_soc": it.get("target_chain") or it.get("override_target") or it.get("target_alone"), "seen_on": False, "hold": None}
         r.store.put("precond_active", active)
+        r.publish()
         log.info("Preconditioning on for %s (about %.0f °C)", vehicle, temp)
         self._notify(Notice("precond:" + key, text("precond_started", temp="%.0f" % temp,
                                                    target="%g" % cfg.precond_target_c), level="info"))
@@ -253,4 +254,5 @@ class Preconditioner:
             if _num(lp.get("limitSoc")) == 100 and hold["limit"] != 100:
                 self.runner.evcc.set_limit_soc(a["lp"] + 1, hold["limit"])
         self.runner.store.delete("precond_active")
+        self.runner.publish()
         log.info("Preconditioning finished")

@@ -34,6 +34,8 @@ def _iso(dt: Optional[datetime]) -> Optional[str]:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if dt else None
 
 
+TARGETS = list(range(5, 101, 5))        # selectable charge targets
+
 class Runner:
     def __init__(self, cfg: Config, store: Store, ha: HAClient, evcc: EvccClient, ors: Optional[OrsClient],
                  now_fn: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
@@ -164,8 +166,7 @@ class Runner:
                 self.store.put("last_run", res)
             self._state = res
             self._record(res)
-            if self.mqtt is not None:
-                self.mqtt.publish_run(res)
+            self.publish()
             return res
 
     def _record(self, res: dict) -> None:
@@ -202,6 +203,37 @@ class Runner:
         res["problems"].append(str(exc))
         log.error("Run aborted: %s", exc)
         self._send(res, [notice], dry)
+
+    def publish(self) -> None:
+        """Sends the last result to MQTT (after a run, a reconnect and when the heating starts or ends)."""
+        if self.mqtt is not None and self.last():
+            self.mqtt.publish_run(self.last(), (self.store.get("precond_active") or {}).get("key"))
+
+    # ------------------------------------------------------------ Per-appointment choices (web UI and MQTT)
+    def _item(self, key: str):
+        return next((i for i in self.last().get("items") or [] if i.get("key") == key), None)
+
+    def choose(self, key, mode, target):
+        """Stores the override of an appointment. Returns the i18n key of the error, else None."""
+        if (not isinstance(key, str) or mode not in (None, "car", "none")
+                or target is not None and (type(target) is not int or target not in TARGETS)):
+            return "api.invalid_values"
+        item = self._item(key)
+        if item is None:
+            return "api.event_gone"
+        if target is not None and mode == "none":
+            mode = None                      # a target means: charge here
+        self.store.set_override(key, mode, target, item.get("title") or "", item.get("start") or "")
+        return None
+
+    def choose_precondition(self, key, on):
+        if not isinstance(key, str) or not isinstance(on, bool):
+            return "api.invalid_values"
+        item = self._item(key)
+        if item is None:
+            return "api.event_gone"
+        precondition.set_switch(self.store, key, on, item.get("start") or "")
+        return None
 
     def busy(self) -> bool:
         return self._lock.locked()
