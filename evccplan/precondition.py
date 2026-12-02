@@ -175,7 +175,8 @@ class Preconditioner:
             return
         self._done(key, it["start"])            # exactly once per appointment, whatever the car reports later
         active = {"key": key, "entity": entity, "vehicle": vehicle, "lp": idx, "depart": it["depart"],
-                  "target_soc": it.get("target_chain"), "seen_on": False, "hold": None}
+                  # once the charge deadline has passed the item is "zu_spaet" and has no chain target any more
+                  "target_soc": it.get("target_chain") or it.get("override_target") or it.get("target_alone"), "seen_on": False, "hold": None}
         r.store.put("precond_active", active)
         log.info("Preconditioning on for %s (about %.0f °C)", vehicle, temp)
         self._notify(Notice("precond:" + key, text("precond_started", temp="%.0f" % temp,
