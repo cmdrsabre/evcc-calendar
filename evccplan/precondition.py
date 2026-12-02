@@ -1,6 +1,7 @@
 """Preconditioning: heat the car through a Home Assistant climate entity before an appointment, while it is plugged in.
 
-The heating command is sent exactly once per appointment and never switched off (the car does that itself).
+The car's own temperature is not used: vehicle clouds report it late or not at all, so the forecast outside
+temperature plus a fixed offset counts. The heating command is sent exactly once per appointment and never switched off (the car does that itself).
 While it heats, evcc keeps charging at least at its minimum (mode "smart" with "always charge once", session limit
 100 %; "minpv" on evcc versions without always charge); the previous values are restored afterwards. `Preconditioner.tick()` runs once a minute, next to `Runner.watch`.
 """
@@ -23,8 +24,7 @@ ELIGIBLE = ("geplant", "verkettet", "spaeter", "unter_min", "zu_spaet")   # car 
 MAX_LEAD_MIN = 60
 GRACE_MIN = 15                # end the minimum charging this long after the departure at the latest
 SOC_RISE = 2.0                # points above the reference: charging outruns the heater, done
-DEFAULT_OFFSET_K, MAX_OFFSET_K = 3.0, 8.0    # a parked car is rarely as cold as the air outside
-LEARN_WINDOW_MIN = 5          # only an early reading tells how cold the car was before heating
+OFFSET_K = 3.0                # a parked car is rarely as cold as the air outside
 MAX_TRIES = 3
 
 
@@ -36,14 +36,8 @@ def lead_min(temp: Optional[float], threshold: float, target: float) -> float:
     return min(float(MAX_LEAD_MIN), max(0.0, target - temp))
 
 
-def inside_temp(current: Optional[float], outside: Optional[float], offset: float) -> Optional[float]:
-    if current is not None:
-        return current
-    return None if outside is None else outside + offset
-
-
-def learn_offset(offset: float, current: float, outside: float) -> float:
-    return min(MAX_OFFSET_K, max(0.0, 0.7 * offset + 0.3 * (current - outside)))
+def inside_temp(outside: Optional[float]) -> Optional[float]:
+    return None if outside is None else outside + OFFSET_K
 
 
 def charge_extra_min(lead: float, cfg) -> float:
@@ -70,11 +64,6 @@ def _hold_plan(lp: dict) -> dict:
 # ---------------------------------------------------------------- Stored choices
 def entity_for(store, vehicle: str) -> str:
     return (store.get("climate_entities") or {}).get(vehicle) or ""
-
-
-def offset_of(store) -> float:
-    v = store.get("precond_offset")
-    return float(v) if isinstance(v, (int, float)) else DEFAULT_OFFSET_K
 
 
 def switched_off(store, key: str) -> bool:
@@ -159,15 +148,14 @@ class Preconditioner:
             return
         climate = r.ha.climate_state(entity)
         for depart, it in due:
-            outside = _num(it["precond"].get("outside_c"))
-            temp = inside_temp(climate["current"], outside, offset_of(r.store))
+            temp = inside_temp(_num(it["precond"].get("outside_c")))
             lead = lead_min(temp, cfg.precond_threshold_c, cfg.precond_target_c)
             if lead <= 0 or now < depart - timedelta(minutes=lead):
                 continue
-            self._start(it, depart, entity, vehicle, idx, climate, outside, temp)
+            self._start(it, entity, vehicle, idx, climate["modes"], temp)
             return
 
-    def _start(self, it, depart, entity, vehicle, idx, climate, outside, temp) -> None:
+    def _start(self, it, entity, vehicle, idx, modes, temp) -> None:
         r, cfg = self.runner, self.runner.cfg
         key, title = it["key"], it.get("title") or ""
         text = lambda k, **kw: t(cfg.language, "runner." + k, title=title, **kw)
@@ -176,21 +164,18 @@ class Preconditioner:
             self._notify(Notice("precond:" + key, text("precond_started", temp="%.0f" % temp,
                                                        target="%g" % cfg.precond_target_c), level="info"))
             return
-        was_on = climate["state"] not in ("off", None)
-        if not was_on:                          # already running (switched on by hand): only keep charging
-            try:
-                r.ha.climate_on(entity, cfg.precond_target_c, climate["modes"])
-            except ApiError as exc:
-                self._tries[key] = self._tries.get(key, 0) + 1
-                log.warning("Preconditioning: switching on failed (%d/%d): %s", self._tries[key], MAX_TRIES, exc)
-                if self._tries[key] >= MAX_TRIES:
-                    self._done(key, it["start"])
-                    self._notify(Notice("precond_warn:" + key, text("precond_failed", detail=exc)))
-                return
+        try:                                    # always send: a state still showing "on" may be hours old
+            r.ha.climate_on(entity, cfg.precond_target_c, modes)
+        except ApiError as exc:
+            self._tries[key] = self._tries.get(key, 0) + 1
+            log.warning("Preconditioning: switching on failed (%d/%d): %s", self._tries[key], MAX_TRIES, exc)
+            if self._tries[key] >= MAX_TRIES:
+                self._done(key, it["start"])
+                self._notify(Notice("precond_warn:" + key, text("precond_failed", detail=exc)))
+            return
         self._done(key, it["start"])            # exactly once per appointment, whatever the car reports later
         active = {"key": key, "entity": entity, "vehicle": vehicle, "lp": idx, "depart": it["depart"],
-                  "since": r.now_fn().isoformat(), "outside_c": outside, "target_soc": it.get("target_chain"),
-                  "seen_on": was_on, "learned": was_on, "hold": None}
+                  "target_soc": it.get("target_chain"), "seen_on": False, "hold": None}
         r.store.put("precond_active", active)
         log.info("Preconditioning on for %s (about %.0f °C)", vehicle, temp)
         self._notify(Notice("precond:" + key, text("precond_started", temp="%.0f" % temp,
@@ -216,11 +201,6 @@ class Preconditioner:
             heating_over = a["seen_on"]
         elif climate and climate["state"] not in (None, "unavailable", "unknown"):
             a["seen_on"] = True
-            since = datetime.fromisoformat(a["since"])
-            if (not a["learned"] and climate["current"] is not None and a["outside_c"] is not None
-                    and now - since <= timedelta(minutes=LEARN_WINDOW_MIN)):
-                r.store.put("precond_offset", round(learn_offset(offset_of(r.store), climate["current"], a["outside_c"]), 2))
-                a["learned"] = True
 
         hold, soc, target = a["hold"], _num(lp.get("vehicleSoc")), _num(a.get("target_soc"))
         charged = bool(hold and soc is not None and hold["ref_soc"] is not None and soc >= hold["ref_soc"] + SOC_RISE

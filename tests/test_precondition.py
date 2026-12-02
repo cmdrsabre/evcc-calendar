@@ -14,12 +14,10 @@ UTC = timezone.utc
 NOW = datetime(2026, 12, 1, 7, 0, tzinfo=UTC)
 
 
-def test_lead_offset_and_extra_charge_time():
+def test_lead_inside_temp_and_extra_charge_time():
     assert pc.lead_min(0, 15, 20) == 20 and pc.lead_min(15, 15, 20) == 0 and pc.lead_min(None, 15, 20) == 0
     assert pc.lead_min(-100, 15, 20) == 60
-    assert pc.inside_temp(8.0, 0.0, 3) == 8.0 and pc.inside_temp(None, 0.0, 3) == 3.0 and pc.inside_temp(None, None, 3) is None
-    assert pc.learn_offset(3, 5, 0) == pytest.approx(3.6)
-    assert pc.learn_offset(3, 40, 0) == 8 and pc.learn_offset(0, -20, 0) == 0
+    assert pc.inside_temp(0.0) == 3.0 and pc.inside_temp(None) is None
     cfg = Config(precond_heater_kw=3, charge_power_kw=11, charge_loss_margin=0.15)
     assert pc.charge_extra_min(0, cfg) == 0 and pc.charge_extra_min(20, cfg) == 10      # 6.4 min, steps of 5
 
@@ -28,7 +26,7 @@ class Car:
     """Stands in for both clients: evcc loadpoint plus HA climate entity."""
     def __init__(self):
         self.lp = {"vehicleName": "db:1", "connected": True, "charging": False, "vehicleSoc": 60.0, "mode": "pv", "limitSoc": 0}
-        self.climate = {"state": "off", "current": None, "modes": ["off", "auto"]}
+        self.climate = {"state": "off", "modes": ["off", "auto"]}
         self.calls, self.fail_climate = [], False
 
     def state(self):
@@ -74,11 +72,10 @@ def test_heats_once_keeps_charging_and_restores_when_climate_stops():
     car, store, clock, p = setup()                          # -3 outside + 3 offset = 0 inside -> 20 min lead
     p.tick()
     assert car.calls == [("climate", "climate.car", 20.0), ("mode", 1, "minpv"), ("limit", 1, 100)]
-    car.climate.update(state="auto", current=4.0)
+    car.climate["state"] = "auto"
     clock["now"] += timedelta(minutes=2)
     p.tick()
-    assert store.get("precond_offset") == pytest.approx(0.7 * 3 + 0.3 * 7)
-    car.climate.update(state="off", current=None)           # the car switched the heating off itself
+    car.climate["state"] = "off"                            # the car switched the heating off itself
     clock["now"] += timedelta(minutes=8)
     p.tick()
     assert car.calls[3:] == [("mode", 1, "pv"), ("limit", 1, 0)]
@@ -151,12 +148,15 @@ def test_no_writes(kwargs, prepare):
     assert car.calls == []
 
 
-def test_sensor_value_wins_and_failures_give_up_after_three_tries():
-    car, store, clock, p = setup(outside=-3.0)
-    car.climate["current"] = 18.0
+def test_command_is_sent_even_if_the_state_still_says_on():
+    car, store, clock, p = setup()
+    car.climate["state"] = "auto"                           # stale: cloud updates arrive hours late
     p.tick()
-    assert car.calls == []
-    car.climate["current"] = None
+    assert car.calls[0] == ("climate", "climate.car", 20.0)
+
+
+def test_failures_give_up_after_three_tries():
+    car, store, clock, p = setup()
     car.fail_climate = True
     for _ in range(5):
         p.tick()

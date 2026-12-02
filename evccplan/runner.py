@@ -239,10 +239,9 @@ class Runner:
         self.store.prune_overrides(_iso(now - timedelta(days=2)))
         precondition.prune(self.store, _iso(now - timedelta(days=2)))
         heats = bool(cfg.ha_url and cfg.ha_token and precondition.entity_for(self.store, name))
-        offset = precondition.offset_of(self.store)
 
         def heating_lead(depart):
-            inside = precondition.inside_temp(None, temp_at(depart), offset)
+            inside = precondition.inside_temp(temp_at(depart))
             return precondition.lead_min(inside, cfg.precond_threshold_c, cfg.precond_target_c)
 
         def extra_charge(event, depart):
