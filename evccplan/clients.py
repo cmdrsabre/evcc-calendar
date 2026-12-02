@@ -160,12 +160,10 @@ class HAClient:
         return sorted(out)
 
     def climate_state(self, entity: str) -> dict:
-        """{"state", "current" (°C or None), "modes"} of a climate entity."""
+        """{"state", "modes"} of a climate entity."""
         _, data = _request("GET", "%s/api/states/%s" % (self.url, entity), self.headers, timeout=self.timeout)
         attrs = (data or {}).get("attributes") or {}
-        cur = attrs.get("current_temperature")
-        return {"state": (data or {}).get("state"), "modes": attrs.get("hvac_modes") or [],
-                "current": float(cur) if isinstance(cur, (int, float)) and not isinstance(cur, bool) else None}
+        return {"state": (data or {}).get("state"), "modes": attrs.get("hvac_modes") or []}
 
     def climate_on(self, entity: str, temperature: float, modes: list) -> None:
         mode = next((m for m in ("auto", "heat", "heat_cool") if m in modes), None)
