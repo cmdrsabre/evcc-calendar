@@ -80,7 +80,7 @@ ics:
 
 ### Preconditioning (optional)
 Needs Home Assistant with a `climate` entity of the car. Choose it per vehicle under Settings ("Climate entity per vehicle"); only the vehicle the service plans for (`evcc.vehicle`) is heated.
-- When: car plugged in and colder than `precond_threshold_c` (15). Lead = `precond_target_c` (20) minus temperature, in minutes (at most 60), before the departure (appointment start minus travel time, without `time_buffer_min`). The switch on each appointment turns it off for that one.
+- When: car plugged in and colder than `precond_threshold_c` (15). Lead = `precond_target_c` (20) minus temperature, in minutes (at most 60), before the departure (appointment start minus travel time, without `time_buffer_min`). Each appointment has a switch: on by default, off by default for short trips (below `min_car_km`, or a target at or below the evcc minimum).
 - Temperature: the forecast outside temperature at departure plus 3 K (a parked car is rarely that cold). The car's own sensor is not used, vehicle clouds report it late or not at all.
 - The command is sent once; the car ends the heating itself.
 - The charge plan gets extra time for `precond_heater_kw` (3).

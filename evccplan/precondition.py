@@ -70,17 +70,32 @@ def switched_off(store, key: str) -> bool:
     return key in (store.get("precond_off") or {})
 
 
+def default_on(item, min_soc: float, cfg) -> bool:
+    """Off for short trips: below the car distance limit, or without charging need of their own (target <= evcc minimum)."""
+    if item.route is not None and item.route.distance_km < cfg.min_car_km:
+        return False
+    return item.target_alone is None or item.target_alone > min_soc
+
+
+def is_on(store, key: str, default: bool) -> bool:
+    """The user's choice for this appointment, else the default."""
+    if switched_off(store, key):
+        return False
+    return key in (store.get("precond_on") or {}) or default
+
+
 def set_switch(store, key: str, on: bool, start: str) -> None:
-    off = dict(store.get("precond_off") or {})
-    if on:
-        off.pop(key, None)
-    else:
-        off[key] = start
-    store.put("precond_off", off)
+    for name, keep in (("precond_on", on), ("precond_off", not on)):
+        cur = dict(store.get(name) or {})
+        if keep:
+            cur[key] = start
+        else:
+            cur.pop(key, None)
+        store.put(name, cur)
 
 
 def prune(store, before_iso: str) -> None:
-    for name in ("precond_off", "precond_done"):
+    for name in ("precond_on", "precond_off", "precond_done"):
         cur = store.get(name) or {}
         keep = {k: v for k, v in cur.items() if str(v) >= before_iso}
         if keep != cur:
@@ -128,7 +143,7 @@ class Preconditioner:
         out = []
         for it in items:
             depart = planner._parse(it.get("depart"))
-            if (it.get("precond") and depart and it.get("status") in ELIGIBLE and not it.get("leg_from")
+            if ((it.get("precond") or {}).get("on") and depart and it.get("status") in ELIGIBLE and not it.get("leg_from")
                     and it["key"] not in done and not switched_off(self.runner.store, it["key"])
                     and now < depart <= now + timedelta(minutes=MAX_LEAD_MIN)):
                 out.append((depart, it))
