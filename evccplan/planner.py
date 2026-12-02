@@ -43,7 +43,7 @@ def evaluate(events: list, now: datetime, cfg, capacity_kwh: float, min_soc: flo
              resolve: Resolver, temp_at: TempAt, overrides: Optional[dict] = None,
              leg: Optional[Leg] = None, extra_charge: Optional[Callable] = None) -> Evaluation:
     """overrides: {override_key(event): Override} from the UI. leg: routes between two appointments (tours).
-    extra_charge(event, departure) -> additional minutes of charging time (preconditioning)."""
+    extra_charge(item, departure) -> additional minutes of charging time (preconditioning)."""
     T = _translator(getattr(cfg, "language", "en"))
     ev = Evaluation()
     notices = ev.notices
@@ -107,7 +107,7 @@ def evaluate(events: list, now: datetime, cfg, capacity_kwh: float, min_soc: flo
         extra = cfg.charge_buffer_min + (cfg.cold_buffer_min if it.temp_c is not None and it.temp_c < cfg.temp_threshold_c else 0.0)
         it.depart = e.start - drive
         if extra_charge:
-            extra += extra_charge(e, it.depart)
+            extra += extra_charge(it, it.depart)
         it.slack_min = extra
         it.ready_by = floor5min(e.start - drive - timedelta(minutes=cfg.time_buffer_min + extra))
         it.back_home = e.end + drive

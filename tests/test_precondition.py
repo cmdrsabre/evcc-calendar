@@ -6,6 +6,7 @@ import pytest
 from evccplan import precondition as pc
 from evccplan.clients import ApiError, EvccClient, HAClient
 from evccplan.config import Config
+from evccplan.models import Item, Route
 from evccplan.runner import Runner
 from evccplan.store import Store
 from test_e2e import env  # noqa: F401  (fixture)
@@ -171,6 +172,22 @@ def test_failures_give_up_after_three_tries():
     for _ in range(5):
         p.tick()
     assert car.calls == [] and "a@2026-12-01" in store.get("precond_done")
+
+
+def test_short_trips_are_off_by_default_but_can_be_switched_on():
+    cfg, store = Config(min_car_km=4), Store(":memory:")
+    item = lambda km, target: Item(event=None, route=Route(km, 10), target_alone=target)
+    assert pc.default_on(item(40, 45), 30, cfg) and pc.default_on(Item(event=None), 30, cfg)
+    assert not pc.default_on(item(2, 45), 30, cfg) and not pc.default_on(item(9, 15), 30, cfg)
+    assert not pc.is_on(store, "k", False)
+    pc.set_switch(store, "k", True, "x")
+    assert pc.is_on(store, "k", False)
+    pc.set_switch(store, "k", False, "x")
+    assert not pc.is_on(store, "k", True)
+    car, _, _, p = setup()
+    p.runner._state["items"][0]["precond"]["on"] = False
+    p.tick()
+    assert car.calls == []
 
 
 def test_run_adds_charging_time_and_marks_items(env):

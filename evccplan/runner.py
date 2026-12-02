@@ -244,8 +244,11 @@ class Runner:
             inside = precondition.inside_temp(temp_at(depart))
             return precondition.lead_min(inside, cfg.precond_threshold_c, cfg.precond_target_c)
 
-        def extra_charge(event, depart):
-            if not heats or precondition.switched_off(self.store, override_key(event)):
+        def heating_on(item):
+            return precondition.is_on(self.store, override_key(item.event), precondition.default_on(item, min_soc, cfg))
+
+        def extra_charge(item, depart):
+            if not heats or not heating_on(item):
                 return 0.0
             return precondition.charge_extra_min(heating_lead(depart), cfg)
 
@@ -276,7 +279,7 @@ class Runner:
         if heats:
             for it, d in zip(ev.items, res["items"]):
                 if it.depart and it.status in precondition.ELIGIBLE and not it.leg_from:
-                    d["precond"] = {"on": not precondition.switched_off(self.store, d["key"]),
+                    d["precond"] = {"on": heating_on(it),
                                     "outside_c": temp_at(it.depart), "lead_min": round(heating_lead(it.depart))}
         res["desired"] = None if not ev.desired else {
             "title": ev.desired.item.event.title, "soc": ev.desired.soc, "time": _iso(ev.desired.time),
