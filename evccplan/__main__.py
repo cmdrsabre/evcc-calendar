@@ -13,7 +13,7 @@ import time
 from . import config as cfgmod
 from .clients import EvccClient, HAClient, OrsClient
 from .live import LivePoller
-from .mqtt import MqttClient
+from .mqtt import MqttClient, apply_command
 from .precondition import Preconditioner
 from .runner import Runner
 from .store import Store
@@ -57,10 +57,13 @@ def main(argv=None) -> int:
     logging.info("Start, mode: %s", "dry run" if cfg.dry_run else "live")
     mqtt = MqttClient(cfg)
     runner.mqtt = mqtt
-    mqtt.start()                                      # does nothing unless evcc.mqtt is enabled (also switchable in the UI)
     live = LivePoller(runner.evcc, cfg, mqtt=mqtt)
+    server = make_server(runner, cfg, live)
+    mqtt.on_ready = runner.publish
+    mqtt.on_command = lambda name, key, payload: apply_command(runner, server.runs, name, key, payload)
+    mqtt.start()                                      # does nothing unless evcc.mqtt is enabled (also switchable in the UI)
     live.start()
-    threading.Thread(target=make_server(runner, cfg, live).serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     next_run = 0.0
     precondition = Preconditioner(runner)
     while True:

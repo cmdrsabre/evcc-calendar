@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.8.1
+- MQTT for Home Assistant (with `publish`): the next three appointments as sensors with details (no addresses), a problem sensor, all announced through MQTT discovery. With the new `evcc.mqtt.control` (default off) Home Assistant can also switch preheating, set the charge target and car / no car, and press "check now" (always a dry run).
 - A push goes out as soon as the car is plugged in with a charge limit below `vehicle_limit_min`, whether or not a charge is planned (at most every 12 h; before, only when a planned charge needed more).
 - Optional preconditioning through Home Assistant: choose a `climate` entity per evcc vehicle (Settings tab, pick from the list or type the id). Before an appointment, with the car plugged in and colder than 15 °C, the climate is switched on to 20 °C, one minute of lead per degree below the target, so it is warm when you leave (appointment start minus travel time). Sent once per appointment, never switched off by the service. Every eligible appointment has its own on/off switch (default on; off for short trips below `min_car_km` or with a target at or below the evcc minimum).
 - The temperature that counts is the forecast outside temperature at departure plus 3 K. Since beta.2 the car's own sensor is not used (vehicle clouds report it late or not at all), and the switch-on command is sent even if Home Assistant still shows the climate as on.

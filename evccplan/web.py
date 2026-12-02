@@ -17,6 +17,7 @@ from .auth import MIN_LENGTH, SESSION_DAYS, Auth
 from .clients import ApiError
 from .live import LivePoller
 from .notify import CATEGORIES, DEFAULT_QUIET
+from .runner import TARGETS
 
 log = logging.getLogger("evccplan")
 STATIC = Path(__file__).resolve().parent / "static"
@@ -32,7 +33,6 @@ HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
 }
-TARGETS = list(range(5, 101, 5))
 
 
 class RunRequester:
@@ -68,10 +68,6 @@ class RunRequester:
                 self.runner.run(force_dry=dry)
             except Exception:                                  # the runner catches errors itself; this is only a safeguard
                 log.exception("Run from the web UI failed")
-
-
-def _bad_target(value) -> bool:
-    return value is not None and (isinstance(value, bool) or not isinstance(value, int) or value not in TARGETS)
 
 
 def make_server(runner, cfg, live: LivePoller = None) -> ThreadingHTTPServer:
@@ -334,16 +330,14 @@ def make_server(runner, cfg, live: LivePoller = None) -> ThreadingHTTPServer:
             runs.request(force_dry=False)
             self._json(200, self._climate_dict())
 
-        def _precondition(self, data: dict):
-            key, on = data.get("key"), data.get("on")
-            if not isinstance(key, str) or not isinstance(on, bool):
-                return self._json(400, {"error": self.T("api.invalid_values")})
-            item = next((i for i in (runner.last() or {}).get("items") or [] if i.get("key") == key), None)
-            if item is None:
-                return self._json(404, {"error": self.T("api.event_gone")})
-            precondition.set_switch(runner.store, key, on, item.get("start") or "")
-            runs.request(force_dry=False)        # the extra charging time changes the plan
+        def _chosen(self, error):
+            if error:
+                return self._json(404 if error == "api.event_gone" else 400, {"error": self.T(error)})
+            runs.request(force_dry=False)        # acts in the configured mode (dry run or live)
             self._json(202, {"ok": True})
+
+        def _precondition(self, data: dict):
+            self._chosen(runner.choose_precondition(data.get("key"), data.get("on")))
 
         def _notify_dict(self) -> dict:
             ents, err = _notify_entities()
@@ -396,17 +390,7 @@ def make_server(runner, cfg, live: LivePoller = None) -> ThreadingHTTPServer:
             self._json(200, self._settings_dict())
 
         def _override(self, data: dict):
-            key, mode, target = data.get("key"), data.get("mode"), data.get("target")
-            if not isinstance(key, str) or mode not in (None, "car", "none") or _bad_target(target):
-                return self._json(400, {"error": self.T("api.invalid_values")})
-            item = next((i for i in (runner.last() or {}).get("items") or [] if i.get("key") == key), None)
-            if item is None:
-                return self._json(404, {"error": self.T("api.event_gone")})
-            if target is not None and mode == "none":
-                mode = None                      # a target means: charge here
-            runner.store.set_override(key, mode, target, item.get("title") or "", item.get("start") or "")
-            runs.request(force_dry=False)        # acts in the configured mode (dry run or live)
-            self._json(202, {"ok": True})
+            self._chosen(runner.choose(data.get("key"), data.get("mode"), data.get("target")))
 
         def log_message(self, *a):
             pass

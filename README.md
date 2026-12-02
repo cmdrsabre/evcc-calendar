@@ -65,6 +65,9 @@ Everything else has defaults, most values can also be changed in the UI under Se
 `evcc.mqtt` in `config.yaml` (or the "MQTT" group in the Settings tab; only the password is environment-only, `EVCC_MQTT_PASSWORD`). Plain MQTT with user and password, no TLS.
 - `read_evcc: true`: the live status comes from evcc's retained topics (`<topic>/site/#`, `loadpoints/#`, `vehicles/#`) instead of polling. If MQTT fails, evcc is polled over HTTP. Planning runs still use the evcc API.
 - `publish: true`: after every run the next plan is published retained under `<publish_topic>/` (`plan` as JSON, plus `plan/soc`, `plan/time`, `plan/title`, `plan/action`, `run/time`, `run/ok`, `run/dry_run`, `run/problems`, `status`). Without a plan the plan topics are empty.
+- With `publish`, Home Assistant also finds a device "evcc calendar" through MQTT discovery (prefix `homeassistant`): "Appointment 1" to "3" (the next appointments with a place or a choice of yours; title as state, start, departure, status, distance, target, preheating as attributes, no addresses) and a problem sensor. Topics: `<publish_topic>/slot/<n>/…`, `problems`.
+- `control: true` (default off) adds per appointment a preheat switch and selects for charge target and mode, plus a "check now" button (dry run). Commands go to `<publish_topic>/cmd/…`; retained commands are ignored. A command applies to the appointment shown in that slot at that moment, so slots move up when an appointment starts.
+- Security: MQTT here is unencrypted, anyone with access to the broker can read the appointment titles and, with `control`, change the planning. Restrict the broker. If you switch publishing off, remove the device in Home Assistant yourself.
 
 ### ICS calendars (optional)
 Besides Home Assistant calendars, appointments can be read directly from an ICS subscription URL, with no OAuth. Add `ics` to `config.yaml` and put the URL into the environment variable named in `url_env` (it is a secret and never shown in the UI, logs or error messages):
@@ -182,7 +185,7 @@ the last one with bug fixes. Version 1.0 would be the open-source release.
 
 | Version | Highlights |
 |---|---|
-| [0.8.1](CHANGELOG.md#081) (current) | Optional preconditioning through a Home Assistant climate entity, with extra charging time and minimum charging while heating |
+| [0.8.1](CHANGELOG.md#081) (current) | Optional preconditioning through a Home Assistant climate entity, with extra charging time and minimum charging while heating; MQTT discovery for Home Assistant with the next appointments and optional commands |
 | [0.8.0](CHANGELOG.md#080) | Optional MQTT: live status from evcc's topics instead of polling, next plan published for Home Assistant |
 | [0.7.1](CHANGELOG.md#071) | Fix: OpenRouteService moved to `api.heigit.org`, geocoding and routes work again |
 | [0.7.0](CHANGELOG.md#070) | Lateness warnings respect the charge buffer, single status chip, evcc button, notification routing tab with quiet hours, car charge limit raised via Home Assistant |

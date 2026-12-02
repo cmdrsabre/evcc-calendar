@@ -2,7 +2,8 @@
 
 * read: the retained evcc topics are turned back into the structure of evcc's /api/state, so the live
   status needs no polling (`MqttClient.state()` has the same contract as `EvccClient.state()`).
-* publish: after every run the next plan is published as retained topics (e.g. for a Home Assistant card).
+* publish: after every run the next plan and the next appointments are published as retained topics, with
+  Home Assistant discovery. With `mqtt_control` the same connection accepts commands below `<prefix>/cmd/`.
 
 Plain MQTT 3.1.1 with user and password. The password only comes from the environment.
 """
@@ -10,11 +11,16 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from . import __version__, planner
 from .clients import ApiError
+from .i18n import t
+from .runner import TARGETS
 
 log = logging.getLogger("evccplan")
 
@@ -23,6 +29,8 @@ DENY = ("site/sponsor", "site/eebus", "site/mqtt", "site/messagingEvents", "site
         "site/ocpp", "site/remote", "site/network", "site/hems", "site/database", "site/modbusproxy")
 SETTLE_S, SETTLE_MAX_S = 0.3, 3.0   # after connecting, wait until the retained topics stop arriving
 KEEP_DICT = ("vehicles",)         # keyed by name, never turned into a list even if the name is a number
+SLOTS = 3                          # appointments published for Home Assistant
+DISCOVERY = "homeassistant"        # shortcut: HA's default discovery prefix, make it a setting if someone changed theirs
 
 
 def _decode(payload) -> object:
@@ -78,6 +86,10 @@ class MqttClient:
         self._connected_at = self._last_msg = 0.0
         self._error: Optional[str] = "MQTT is not started"
         self.changed = threading.Event()           # set on new data or a settings change (wakes the live poller)
+        self.on_ready = None                       # called after connecting: publish the current state
+        self.on_command = None                     # (name, appointment key, payload text)
+        self._slot_keys: dict = {}                 # slot number -> appointment key as last published
+        self._status_topic: Optional[str] = None   # where "online" went, also after the settings changed
 
     # ------------------------------------------------------------ connection
     def _active(self) -> bool:
@@ -105,8 +117,9 @@ class MqttClient:
             cl = paho.Client(paho.CallbackAPIVersion.VERSION2, client_id="")
         if c.mqtt_user:
             cl.username_pw_set(c.mqtt_user, c.mqtt_password or None)
-        if c.mqtt_publish:
-            cl.will_set(self._pub_prefix() + "/status", "offline", qos=1, retain=True)
+        self._status_topic = self._pub_prefix() + "/status" if c.mqtt_publish else None
+        if self._status_topic:
+            cl.will_set(self._status_topic, "offline", qos=1, retain=True)
         cl.on_connect, cl.on_disconnect, cl.on_message = self._on_connect, self._on_disconnect, self._on_message
         cl.on_connect_fail = self._on_connect_fail
         cl.reconnect_delay_set(1, 120)
@@ -122,8 +135,8 @@ class MqttClient:
             self._connected, self._data = False, {}
         if cl is not None:
             try:
-                if self.cfg.mqtt_publish and self._was_connected:
-                    cl.publish(self._pub_prefix() + "/status", "offline", qos=1, retain=True)
+                if self._status_topic and self._was_connected:
+                    cl.publish(self._status_topic, "offline", qos=1, retain=True)
                 cl.disconnect()
                 cl.loop_stop()
             except Exception:
@@ -156,6 +169,13 @@ class MqttClient:
             cl.subscribe(p + "/status", qos=0)
         if self.cfg.mqtt_publish:
             cl.publish(self._pub_prefix() + "/status", "online", qos=1, retain=True)
+            if self.cfg.mqtt_control:
+                cl.subscribe(self._pub_prefix() + "/cmd/#", qos=1)
+            if self.on_ready:
+                try:
+                    self.on_ready()
+                except Exception:
+                    log.exception("MQTT: publish after connecting failed")
         self.changed.set()
 
     def _on_disconnect(self, cl, userdata, *args) -> None:
@@ -166,7 +186,25 @@ class MqttClient:
     def _on_connect_fail(self, cl, userdata) -> None:
         self._fail("broker not reachable")
 
+    def _command(self, rel: str, msg) -> None:
+        """cmd/check or cmd/slot/<n>/<name>. Retained messages are ignored, else they would replay on every start."""
+        c = self.cfg
+        if not (c.mqtt_publish and c.mqtt_control and self.on_command) or getattr(msg, "retain", False):
+            return
+        m = re.fullmatch(r"check|slot/([1-9])/(precond|target|mode)", rel)
+        key = self._slot_keys.get(int(m.group(1))) if m and m.group(1) else None
+        if not m or (m.group(1) and not key):
+            log.warning("MQTT: unknown command or empty slot: %.60s", rel)
+            return
+        try:
+            self.on_command(m.group(2) or "check", key, msg.payload.decode("utf-8", "replace"))
+        except Exception:
+            log.exception("MQTT: command failed")
+
     def _on_message(self, cl, userdata, msg) -> None:
+        cmd = self._pub_prefix() + "/cmd/"
+        if msg.topic.startswith(cmd):
+            return self._command(msg.topic[len(cmd):], msg)
         p = self._prefix() + "/"
         if not msg.topic.startswith(p):
             return
@@ -201,7 +239,7 @@ class MqttClient:
         return None if self._connected else self._error
 
     # ------------------------------------------------------------ publish
-    def publish_run(self, res: dict) -> None:
+    def publish_run(self, res: dict, heating_key: Optional[str] = None) -> None:
         """Publishes the outcome of a run as retained topics. Never raises."""
         if not (self.cfg.mqtt_publish and self._connected):
             return
@@ -209,8 +247,13 @@ class MqttClient:
             cl = self._client
             if cl is None:
                 return
-            for topic, value in run_topics(res).items():
-                cl.publish("%s/%s" % (self._pub_prefix(), topic), value, qos=1, retain=True)
+            prefix, lang = self._pub_prefix(), self.cfg.language
+            items = slots(res, datetime.now(timezone.utc))
+            self._slot_keys = {n: i["key"] for n, i in enumerate(items, 1)}
+            for topic, payload in discovery(prefix, lang, self.cfg.mqtt_control).items():
+                cl.publish(topic, payload, qos=1, retain=True)
+            for topic, value in {**run_topics(res), **slot_topics(res, items, lang, heating_key)}.items():
+                cl.publish("%s/%s" % (prefix, topic), value, qos=1, retain=True)
         except Exception:
             log.exception("MQTT: publish failed")
 
@@ -231,3 +274,113 @@ def run_topics(res: dict) -> dict:
            "run/dry_run": "true" if res.get("dry_run") else "false",
            "run/problems": str(len(res.get("problems") or []))}
     return out
+
+
+# ---------------------------------------------------------------- Home Assistant: appointments, discovery, commands
+def slots(res: dict, now: datetime) -> list:
+    """The next appointments that have not started and can be influenced (a place or a choice of the user)."""
+    out = [i for i in res.get("items") or []
+           if (i.get("has_location") or i.get("override_mode") or i.get("override_target"))
+           and (planner._parse(i.get("start")) or now) > now]
+    return sorted(out, key=lambda i: planner._parse(i["start"]))[:SLOTS]
+
+
+def _labels(lang: str) -> dict:
+    """option text -> value, per select."""
+    auto = t(lang, "mqtt.auto")
+    return {"target": {auto: None, **{str(v): v for v in TARGETS}},
+            "mode": {auto: None, t(lang, "mqtt.mode_car"): "car", t(lang, "mqtt.mode_none"): "none"}}
+
+
+def slot_topics(res: dict, items: list, lang: str, heating_key: Optional[str] = None) -> dict:
+    """topic (below the publish prefix) -> payload for the appointment slots and the problem sensor. No addresses."""
+    names = {name: {v: k for k, v in opts.items()} for name, opts in _labels(lang).items()}
+    out = {}
+    for n in range(1, SLOTS + 1):
+        i = items[n - 1] if n <= len(items) else None
+        pre = (i or {}).get("precond")
+        data = {}
+        if i:
+            depart, lead = planner._parse(i.get("depart")), (pre or {}).get("lead_min") or 0
+            data = {"start": i.get("start"), "depart": i.get("depart"), "status": i.get("status"),
+                    "status_text": t(lang, "ui.status.%s" % i.get("status")), "km": i.get("km"),
+                    "target_soc": i.get("override_target") or i.get("target_chain") or i.get("target_alone"),
+                    "ready_by": i.get("ready_by"), "outside_c": (pre or {}).get("outside_c"),
+                    "heat_from": (depart - timedelta(minutes=lead)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                                 if depart and lead and pre.get("on") else None,
+                    "heating": i["key"] == heating_key}
+        p = "slot/%d/" % n
+        out.update({
+            p + "available": "online" if i else "offline",
+            p + "title": str(i.get("title") or "")[:255] if i else "",
+            p + "attributes": json.dumps(data, ensure_ascii=False) if i else "",
+            p + "precond_available": "online" if pre else "offline",
+            p + "precond": ("ON" if pre.get("on") else "OFF") if pre else "",
+            p + "target": names["target"].get(i.get("override_target"), "") if i else "",
+            p + "mode": names["mode"].get(i.get("override_mode"), "") if i else "",
+        })
+    problems = [str(x)[:300] for x in res.get("problems") or []]
+    out["problems"] = str(len(problems))
+    out["problems/attributes"] = json.dumps(
+        {"problems": problems, "notices": [str(x.get("text"))[:300] for x in res.get("notices") or []]}, ensure_ascii=False)
+    return out
+
+
+def discovery(prefix: str, lang: str, control: bool) -> dict:
+    """Full discovery topic -> JSON config. Without control the command entities are removed (empty payload)."""
+    node = re.sub(r"[^A-Za-z0-9]+", "_", prefix)
+    device = {"identifiers": [node], "name": "evcc calendar", "sw_version": __version__}
+    online = {"topic": prefix + "/status"}
+    labels, out = _labels(lang), {}
+
+    def add(component, obj, name, extra, available=(), command=False):
+        cfg = {"name": name, "unique_id": "%s_%s" % (node, obj), "device": device, "availability_mode": "all",
+               "availability": [online] + [{"topic": "%s/%s" % (prefix, a)} for a in available], **extra}
+        out["%s/%s/%s/%s/config" % (DISCOVERY, component, node, obj)] = \
+            "" if command and not control else json.dumps(cfg, ensure_ascii=False)
+
+    for n in range(1, SLOTS + 1):
+        p, name = "%s/slot/%d/" % (prefix, n), t(lang, "mqtt.slot", n=n)
+        cmd = "%s/cmd/slot/%d/" % (prefix, n)
+        there = ("slot/%d/available" % n,)
+        add("sensor", "slot%d" % n, name, {"state_topic": p + "title", "json_attributes_topic": p + "attributes"}, there)
+        add("switch", "slot%d_precond" % n, "%s %s" % (name, t(lang, "mqtt.precond")),
+            {"state_topic": p + "precond", "command_topic": cmd + "precond"},
+            there + ("slot/%d/precond_available" % n,), command=True)
+        for kind in ("target", "mode"):
+            add("select", "slot%d_%s" % (n, kind), "%s %s" % (name, t(lang, "mqtt." + kind)),
+                {"state_topic": p + kind, "command_topic": cmd + kind, "options": list(labels[kind])}, there, command=True)
+    add("sensor", "problems", t(lang, "mqtt.problems"),
+        {"state_topic": prefix + "/problems", "json_attributes_topic": prefix + "/problems/attributes"})
+    add("button", "check", t(lang, "mqtt.check"), {"command_topic": prefix + "/cmd/check"}, command=True)
+    return out
+
+
+def apply_command(runner, runs, name: str, key: Optional[str], payload: str) -> None:
+    """A command from Home Assistant: same checks and same follow-up run as in the web UI."""
+    if name == "check":
+        if payload == "PRESS":
+            runs.request(force_dry=True)
+        return
+    error = "api.invalid_values"
+    if name == "precond":
+        item = next((i for i in runner.last().get("items") or [] if i.get("key") == key), None)
+        if payload in ("ON", "OFF") and item and item.get("precond"):
+            error = runner.choose_precondition(key, payload == "ON")
+    else:
+        options = _labels(runner.cfg.language)[name]
+        if payload in options:
+            old = runner.store.overrides().get(key)                # not the last result: it may lag behind
+            mode, target = (old.mode, old.target) if old else (None, None)
+            if name == "target":
+                target = options[payload]
+                mode = None if target is not None and mode == "none" else mode
+            else:
+                mode = options[payload]
+                target = None if mode == "none" else target
+            error = runner.choose(key, mode, target)
+    if error:
+        log.warning("MQTT: command %s rejected (%s)", name, error)
+        return
+    log.info("MQTT: command %s=%.20s", name, payload)
+    runs.request(force_dry=False)

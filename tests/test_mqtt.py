@@ -8,7 +8,9 @@ import pytest
 from evccplan.clients import ApiError
 from evccplan.config import Config, from_dict
 from evccplan.live import LivePoller, parse_state
-from evccplan.mqtt import MqttClient, run_topics, topics_to_state
+from evccplan.mqtt import MqttClient, apply_command, run_topics, topics_to_state
+from evccplan.runner import Runner
+from evccplan.store import Store
 from evccplan.settings import validate
 
 FIX = Path(__file__).resolve().parent / "fixtures"
@@ -170,3 +172,57 @@ def test_config_and_settings():
         with pytest.raises(ValueError):
             validate(bad)
 
+
+
+def test_home_assistant_slots_discovery_and_commands():
+    item = lambda key, start, **kw: {"key": key, "title": key, "start": start, "has_location": True, "status": "geplant",
+                                     "location": "Secret Street 1", "precond": None, **kw}
+    res = {"time": "t", "ok": True, "problems": ["x"], "notices": [{"text": "n"}], "items": [
+        item("late", "2099-01-03T10:00:00Z"), item("past", "2000-01-01T10:00:00Z"),
+        item("noplace", "2099-01-01T10:00:00Z", has_location=False),
+        item("first", "2099-01-02T10:00:00Z", depart="2099-01-02T09:30:00Z", precond={"on": True, "outside_c": 0, "lead_min": 20})]}
+    runner = Runner(cfg(mqtt_publish=True, mqtt_control=True, language="de"), Store(":memory:"), None, None, None)
+    runner._state = res
+    m, fake = client(mqtt_publish=True, mqtt_control=True, mqtt_read=False, language="de")
+    asked = []
+    runs = SimpleNamespace(request=lambda force_dry=False: asked.append(force_dry))
+    runner.mqtt, m.on_ready = m, runner.publish
+    m.on_command = lambda *a: apply_command(runner, runs, *a)
+    connect(m, fake)
+    sent = {t: v for t, v, _ in fake.published}
+    assert fake.subs == ["evcc-calendar/cmd/#"]
+    assert [sent["evcc-calendar/slot/%d/title" % n] for n in (1, 2, 3)] == ["first", "late", ""]
+    assert sent["evcc-calendar/slot/3/available"] == "offline" and sent["evcc-calendar/slot/2/precond_available"] == "offline"
+    assert json.loads(sent["evcc-calendar/slot/1/attributes"])["heat_from"] == "2099-01-02T09:10:00Z"
+    assert "Secret" not in json.dumps(sent) and sent["evcc-calendar/problems"] == "1"
+    assert json.loads(sent["homeassistant/switch/evcc_calendar/slot1_precond/config"])["command_topic"] == "evcc-calendar/cmd/slot/1/precond"
+
+    send = lambda topic, payload, retain=False: m._on_message(
+        None, None, SimpleNamespace(topic="evcc-calendar/cmd/" + topic, payload=payload.encode(), retain=retain))
+    override = lambda: (lambda o: o and (o.mode, o.target))(runner.store.overrides().get("first"))
+    send("slot/1/target", "80", retain=True)
+    for topic, bad in (("slot/1/target", "81"), ("slot/3/target", "80"), ("slot/2/precond", "OFF"), ("slot/1/nope", "x")):
+        send(topic, bad)
+    assert not asked and override() is None
+    send("slot/1/target", "80")
+    assert override() == (None, 80)
+    send("slot/1/mode", "Kein Auto")
+    assert override() == ("none", None)
+    send("slot/1/target", "60")
+    assert override() == (None, 60)
+    send("slot/1/mode", "Automatisch")
+    send("slot/1/target", "Automatisch")
+    assert override() is None
+    send("slot/1/precond", "OFF")
+    assert "first" in runner.store.get("precond_off")
+    send("check", "PRESS")
+    assert asked == [False] * 6 + [True]
+
+    off, fake2 = client(mqtt_publish=True, mqtt_read=False)
+    connect(off, fake2)
+    off.publish_run(res)
+    off.on_command = m.on_command
+    off._on_message(None, None, SimpleNamespace(topic="evcc-calendar/cmd/check", payload=b"PRESS", retain=False))
+    sent = {t: v for t, v, _ in fake2.published}
+    assert not fake2.subs and len(asked) == 7
+    assert sent["homeassistant/button/evcc_calendar/check/config"] == "" and sent["homeassistant/sensor/evcc_calendar/slot1/config"]
