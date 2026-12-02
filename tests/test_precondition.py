@@ -155,6 +155,16 @@ def test_command_is_sent_even_if_the_state_still_says_on():
     assert car.calls[0] == ("climate", "climate.car", 20.0)
 
 
+def test_late_item_keeps_its_target_and_does_not_end_while_still_charging_towards_it():
+    car, store, clock, p = setup(target=None)
+    p.runner._state["items"][0].update(status="zu_spaet", target_alone=80)
+    car.lp.update(charging=True, vehicleSoc=24.0)
+    p.tick()
+    car.lp["vehicleSoc"] = 30.0                             # normal charging, not "rising despite heating"
+    p.tick()
+    assert [c[0] for c in car.calls] == ["climate"] and store.get("precond_active")["hold"] is None
+
+
 def test_failures_give_up_after_three_tries():
     car, store, clock, p = setup()
     car.fail_climate = True
