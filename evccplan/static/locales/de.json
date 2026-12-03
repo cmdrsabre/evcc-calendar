@@ -122,7 +122,7 @@
  "ui.auth.user": "Benutzer",
  "ui.card.auto": "Automatisch",
  "ui.card.auto_pct": "Automatisch ({n} %)",
- "ui.card.charged_from_to": "Geladen von {start} bis {end} Uhr",
+ "ui.card.charged_from_to": "Geplantes Laden: {from} % → {to} % am {start} – {end} Uhr",
  "ui.card.km": "{km} km einfach, {min} min",
  "ui.card.km_est": "{km} km einfach, {min} min (Luftlinie)",
  "ui.card.km_leg": "{km} km ab {from}, {min} min",

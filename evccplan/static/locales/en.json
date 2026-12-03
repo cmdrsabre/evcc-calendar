@@ -122,7 +122,7 @@
  "ui.auth.user": "User",
  "ui.card.auto": "Automatic",
  "ui.card.auto_pct": "Automatic ({n}%)",
- "ui.card.charged_from_to": "Charged from {start} to {end}",
+ "ui.card.charged_from_to": "Planned charge: {from} % → {to} %, {start} – {end}",
  "ui.card.km": "{km} km one way, {min} min",
  "ui.card.km_est": "{km} km one way, {min} min (straight line)",
  "ui.card.km_leg": "{km} km from {from}, {min} min",
