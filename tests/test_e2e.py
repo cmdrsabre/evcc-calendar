@@ -808,3 +808,12 @@ def test_watch_limit_warns_at_once_when_plugged_in_below_minimum(env):
     runner.watch_limit(snap())
     runner.watch_limit(snap())                                            # same occasion: only once
     assert len([m for m in srv.notified if "80 %" in m]) == 1
+
+
+def test_charge_estimate_for_an_appointment_behind_a_head_without_charging_need():
+    from types import SimpleNamespace as NS
+    ready = datetime(2026, 12, 1, 18, 0, tzinfo=timezone.utc)
+    item = NS(status="auto", target_chain=None, target_alone=65, ready_by=ready, leg_from="")
+    runner = Runner(Config(), Store(":memory:"), None, None, None)
+    view = runner._estimates(NS(items=[item], desired=None), {}, {}, 54.0)[id(item)]
+    assert view["target"] == 65 and view["start_soc"] == Config().reserve_soc and view["window"]["start"] < view["window"]["end"]

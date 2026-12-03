@@ -557,10 +557,12 @@ class Runner:
                     prev = chain[k - 1]            # last appointment of the previous tour: the car is back home after it
                     start, earliest, guess = prev.home_soc, prev.back_home, True
                 out[id(it)] = chargeview.estimate_view(target, start, it.ready_by, capacity, self.cfg, state, earliest, guess)
-            # later appointments (outside the chain window) are not planned yet: estimate each on its own, car back at the reserve
+            # not planned yet (outside the chain window, or "auto" behind a head that needs no charge): estimate each on its own,
+            # car back at the reserve
             for it in ev.items:
-                if it.status == "spaeter" and it.target_alone is not None and it.ready_by:
-                    out[id(it)] = chargeview.estimate_view(float(it.target_alone), float(self.cfg.reserve_soc), it.ready_by,
+                target = it.target_chain if it.target_chain is not None else it.target_alone
+                if it.status in ("spaeter", "auto") and not it.leg_from and target is not None and it.ready_by:
+                    out[id(it)] = chargeview.estimate_view(float(target), float(self.cfg.reserve_soc), it.ready_by,
                                                            capacity, self.cfg, state)
         except Exception:                                      # an estimate must never break a run
             log.exception("Charge estimate failed")

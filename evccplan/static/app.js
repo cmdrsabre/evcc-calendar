@@ -470,13 +470,13 @@
     return it.need_soc != null && cap && target != null ? target / 100 * cap : null;
   }
 
-  // "Charged from - to (+n late)" instead of "charged by": start and end of the charging window, delay against the plan time.
+  // "Planned charge a % → b %, from - to (+n late)" instead of "charged by": levels and charging window, delay against the plan time.
   function setReadyLine(c, it, view) {
-    if (!view || !view.window || !view.window.start || !it.ready_by) return;
+    if (!view || !view.window || !view.window.start || !it.ready_by || view.state === 'done') return;
     const f = S.fmt, a = d(view.window.start), b = d(view.window.end);
     const sameDay = f.dayKey.format(a) === f.dayKey.format(b);
     const late = Math.round((b - d(it.ready_by)) / 60000);
-    c.ready.replaceChildren(icon('clock'), t('ui.card.charged_from_to', { start: f.short.format(a), end: (sameDay ? f.time : f.short).format(b) })
+    c.ready.replaceChildren(icon('clock'), t('ui.card.charged_from_to', { from: num(Math.round(view.start_soc)), to: num(view.target), start: f.short.format(a), end: (sameDay ? f.time : f.short).format(b) })
       + (late >= 3 ? ' (' + t('ui.card.late', { m: minutesText(late) }) + ')' : ''));
   }
 
