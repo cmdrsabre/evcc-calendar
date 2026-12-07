@@ -1,6 +1,9 @@
 # Changelog
 
 ## 0.8.1
+- New `return_buffer_min` (default 30, also in the Settings tab): between chained appointments the return is assumed this much later, so more is charged before the earlier trip and a late departure or return does not leave you short.
+- A plan past its time that evcc is still charging is no longer replaced by the next one.
+- A later appointment whose charging window is interrupted by a trip now shows both parts: how much is charged before the departure and the rest after the return.
 - Fix: city names of several words were cut after the first word before geocoding ("Neu Musterdorf" became "Neu"), and street names with a separate word like "Neue Straße" lost their name; both could match some other street with the same house number. The location text is now searched as written first, the cut-out address only second; a hit with a different postal code is rejected. For a hyphenated "town-district" the town alone is tried too. If the street is unknown but postal code and town are written, the distance is estimated to the town centre and marked as estimated.
 - Fix: no "car not plugged in" push while the car is out on an earlier appointment, and the card shows the charging window starting only once it is back.
 - Appointment cards show the expected charge levels with the charging window ("Planned charge: 30 % → 60 %, …"), also for appointments that follow one without charging need.

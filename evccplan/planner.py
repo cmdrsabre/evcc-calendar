@@ -186,6 +186,10 @@ def evaluate(events: list, now: datetime, cfg, capacity_kwh: float, min_soc: flo
             return trip_need(u[0])
         return u[0].need_soc / 2 + sum(i.leg_in_soc for i in u[1:]) + u[-1].need_soc / 2
 
+    def home_h(prev, nxt):
+        """Hours at home that are safe to count on for charging: the return may be late."""
+        return (nxt.ready_by - prev.back_home).total_seconds() / 3600.0 - cfg.return_buffer_min / 60.0
+
     # 4. work backwards: required charge level at departure for each unit
     req = [0.0] * len(units)
     for k in range(len(units) - 1, -1, -1):
@@ -197,8 +201,7 @@ def evaluate(events: list, now: datetime, cfg, capacity_kwh: float, min_soc: flo
         if k == len(units) - 1:
             req[k] = base
         else:
-            gap_h = (units[k + 1][0].ready_by - units[k][-1].back_home).total_seconds() / 3600.0
-            gain = calc.charge_gain_soc(gap_h, capacity_kwh, cfg.charge_power_kw, cfg.charge_loss_margin)
+            gain = calc.charge_gain_soc(home_h(units[k][-1], units[k + 1][0]), capacity_kwh, cfg.charge_power_kw, cfg.charge_loss_margin)
             req[k] = max(base, req[k + 1] - gain + unit_need(units[k]))
     for k, u in enumerate(units):
         head = u[0]
@@ -330,7 +333,7 @@ def _same(plan: Optional[dict], soc: int, time: datetime) -> bool:
 
 
 def reconcile(desired: Optional[Desired], current: Optional[dict], last_set: Optional[dict],
-              now: datetime, lang: str = "en") -> Action:
+              now: datetime, lang: str = "en", charging_plan: bool = False) -> Action:
     """current = vehicles.<n>.plan from evcc, last_set = {'soc','time'} from our store."""
     T = _translator(lang)
     cur_time = _parse(current.get("time")) if current else None
@@ -340,6 +343,8 @@ def reconcile(desired: Optional[Desired], current: Optional[dict], last_set: Opt
         if ours and cur_future:
             return Action("delete", T("planner.act.delete"))
         return Action("none", T("planner.act.none_needed"))
+    if current and not cur_future and charging_plan:       # a new plan would stop the late charge
+        return Action("none", T("planner.act.overdue"))
     if not current or not cur_future:
         return Action("set", T("planner.act.set_new"))
     if _same(current, desired.soc, desired.time):

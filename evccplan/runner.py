@@ -317,7 +317,8 @@ class Runner:
                     n.text += " " + suffix()
         current = veh.get("plan") or None
         last_set = self.store.get("last_set")
-        action = planner.reconcile(ev.desired, current, last_set, now, cfg.language)
+        action = planner.reconcile(ev.desired, current, last_set, now, cfg.language,
+                                   charging_plan=lp.get("planActive") is True and lp.get("connected") is True)
         ests = self._estimates(ev, state, lp, float(capacity))
         res["items"] = [_item_dict(i, ests.get(id(i))) for i in ev.items]
         if heats:
@@ -582,11 +583,30 @@ class Runner:
             for it in ev.items:
                 target = it.target_chain if it.target_chain is not None else it.target_alone
                 if it.status in ("spaeter", "auto") and not it.leg_from and target is not None and it.ready_by:
-                    out[id(it)] = chargeview.estimate_view(float(target), float(self.cfg.reserve_soc), it.ready_by,
-                                                           capacity, self.cfg, state)
+                    view = chargeview.estimate_view(float(target), float(self.cfg.reserve_soc), it.ready_by,
+                                                    capacity, self.cfg, state)
+                    if view:
+                        self._split_for_trip(view, it, ev.items, float(target), capacity)
+                    out[id(it)] = view
         except Exception:                                      # an estimate must never break a run
             log.exception("Charge estimate failed")
         return out
+
+    def _split_for_trip(self, view: dict, it, items: list, target: float, capacity: float) -> None:
+        """A trip inside the window of a later charge: show what the planner will do once the two are chained, i.e.
+        charge a part before that departure. shortcut: only the last trip before it, not a whole chain of them."""
+        start = planner._parse(view["window"]["start"])
+        trips = [p for p in items if p is not it and p.status in ("spaeter", "auto") and p.need_soc is not None
+                 and p.back_home and p.depart < it.depart and start < p.back_home < it.ready_by]
+        if not trips:
+            return
+        p = max(trips, key=lambda x: x.back_home)
+        gain = calc.charge_gain_soc((it.ready_by - p.back_home).total_seconds() / 3600.0 - self.cfg.return_buffer_min / 60.0, capacity,
+                                    self.cfg.charge_power_kw, self.cfg.charge_loss_margin)
+        before = target - gain + p.need_soc
+        if before > self.cfg.reserve_soc:
+            view["split"] = {"soc": min(100, calc.ceil5(before)), "time": _iso(p.ready_by), "title": p.event.title,
+                             "back": _iso(p.back_home)}
 
     def _money(self, value: float, currency: str) -> str:
         text = "%.2f" % value

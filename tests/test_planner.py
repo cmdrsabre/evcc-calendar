@@ -235,6 +235,7 @@ def test_reconcile_cases():
     assert planner.reconcile(d, manual, mine_old, NOW).kind == "manual"
     expired = {"soc": 90, "time": z(NOW - timedelta(days=1))}
     assert planner.reconcile(d, expired, None, NOW).kind == "set"
+    assert planner.reconcile(d, expired, None, NOW, charging_plan=True).kind == "none"   # evcc still finishing it
 
 
 def test_reconcile_delete_only_own_plan():
@@ -383,3 +384,11 @@ def test_short_trip_before_a_long_one_charges_ahead_of_its_departure():
     r = run([kids, evening], {"k": Route(1.7, 6), "s": Route(51, 49)}, min_soc=12)
     # too little time after the return: part of the evening charge is due before the first departure
     assert r.desired.item.event.uid == "k" and r.desired.soc > 12 and r.desired.time < kids.start
+
+
+def test_return_buffer_raises_the_charge_before_a_trip():
+    kids = ev("k", "Auto Kinder", datetime(2026, 10, 13, 15, 30, tzinfo=UTC), hours=0.5)
+    evening = ev("s", "Uni Auto", datetime(2026, 10, 13, 20, 0, tzinfo=UTC), hours=2)
+    routes = {"k": Route(1.7, 6), "s": Route(81, 58)}
+    soc = lambda m: run([kids, evening], routes, c=cfg(return_buffer_min=m), min_soc=12).desired.soc
+    assert soc(30) > soc(0)

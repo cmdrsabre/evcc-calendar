@@ -482,7 +482,10 @@
     const f = S.fmt;
     const sameDay = f.dayKey.format(a) === f.dayKey.format(b);
     const late = Math.round((b - d(it.ready_by)) / 60000);
-    c.ready.replaceChildren(icon('clock'), t('ui.card.charged_from_to', { from: num(Math.round(view.start_soc)), to: num(view.target), start: f.short.format(a), end: (sameDay ? f.time : f.short).format(b) })
+    const s = view.split;                           // part of it has to be charged before a trip inside the window
+    const text = s ? t('ui.card.charged_split', { from: num(Math.round(view.start_soc)), mid: num(s.soc), until: f.short.format(d(s.time)), trip: s.title, to: num(view.target), start: f.time.format(d(s.back)), end: f.time.format(b) })
+      : t('ui.card.charged_from_to', { from: num(Math.round(view.start_soc)), to: num(view.target), start: f.short.format(a), end: (sameDay ? f.time : f.short).format(b) });
+    c.ready.replaceChildren(icon('clock'), text
       + (late >= 3 ? ' (' + t('ui.card.late', { m: minutesText(late) }) + ')' : ''));
   }
 
@@ -790,7 +793,7 @@
   const GROUPS = [
     ['consumption', [['warm', 'kwh100'], ['cold', 'kwh100'], ['temp_threshold_c', 'c']]],
     ['charging', [['reserve_soc', 'pct'], ['unclear_cap_soc', 'pct'], ['charge_power_kw', 'kw'], ['charge_loss_margin', ''], ['vehicle_limit_min', 'pct'], ['limit_auto', '']]],
-    ['trips', [['min_car_km', 'km'], ['manual_drive_min', 'min'], ['time_buffer_min', 'min'], ['charge_buffer_min', 'min'], ['cold_buffer_min', 'min'], ['chain_window_h', 'h']]],
+    ['trips', [['min_car_km', 'km'], ['manual_drive_min', 'min'], ['time_buffer_min', 'min'], ['return_buffer_min', 'min'], ['charge_buffer_min', 'min'], ['cold_buffer_min', 'min'], ['chain_window_h', 'h']]],
     ['planning', [['horizon_days', 'days'], ['run_every_min', 'min'], ['ors_min_confidence', '']]],
     ['precond', [['precond_threshold_c', 'c'], ['precond_target_c', 'c'], ['precond_heater_kw', 'kw']]],
     ['live', [['live_poll_s', 's']]],

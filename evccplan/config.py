@@ -53,6 +53,7 @@ class Config:
     min_car_km: float = 4.0
     manual_drive_min: float = 45.0   # assumed travel time for events without a computed route
     time_buffer_min: float = 30.0
+    return_buffer_min: float = 30.0          # a trip may end this much later: charge more before it
     charge_buffer_min: float = 3.0   # target reached this early, so small delays are not reported
     cold_buffer_min: float = 12.0    # extra when the temperature is below temp_threshold_c
     notify_min_late_min: float = 2.0  # lateness beyond the charge buffer (minutes) before a push is sent
@@ -147,7 +148,7 @@ def from_dict(d: dict, env=_env) -> Config:
     c.warm = float(cons.get("warm", c.warm))
     c.cold = float(cons.get("cold", c.cold))
     c.temp_threshold_c = float(cons.get("temp_threshold_c", c.temp_threshold_c))
-    for key in ("reserve_soc", "time_buffer_min", "charge_buffer_min", "cold_buffer_min", "charge_power_kw",
+    for key in ("reserve_soc", "time_buffer_min", "return_buffer_min", "charge_buffer_min", "cold_buffer_min", "charge_power_kw",
                 "charge_loss_margin", "chain_window_h", "retry_delay_s", "min_car_km", "manual_drive_min",
                 "notify_min_late_min", "precond_threshold_c", "precond_target_c", "precond_heater_kw"):
         if key in d:
