@@ -10,7 +10,7 @@ import pytest
 from evccplan.classify import Rule
 from evccplan.clients import ApiError, EvccClient, HAClient, forecast_temperature
 from evccplan.config import Config, from_dict, problems
-from evccplan.models import Mode, Notice, Place, Route
+from evccplan.models import Event, Mode, Notice, Place, Route
 from evccplan.runner import Runner
 from evccplan.store import Store
 
@@ -616,6 +616,20 @@ def test_planned_items_carry_a_charge_estimate(env):
     later = [i for i in res["items"] if i["status"] == "spaeter"]
     assert all(i["charge_est"] and i["charge_est"]["cost"] for i in later)        # not planned yet, still an estimate
     assert all(i["charge_est"] is None for i in res["items"] if i["status"] not in ("geplant", "verkettet", "spaeter"))
+
+
+def test_later_estimate_shows_the_part_to_charge_before_a_trip_inside_its_window(env):
+    srv, cfg, runner, state, ors, store = env
+    from evccplan import planner
+    day = datetime(2026, 10, 16, tzinfo=timezone.utc)
+    events = [Event("a", "Auto Kinder", day.replace(hour=15, minute=30), day.replace(hour=16), "x"),
+              Event("p", "Auto Party", day.replace(hour=20), day.replace(hour=23), "y")]
+    routes = {"a": Route(1.7, 6), "p": Route(81, 58)}
+    ev = planner.evaluate(events, day - timedelta(days=3), cfg, 54, 15, lambda e: (routes[e.uid], None, ""), lambda d: 2.0)
+    kids, party = ev.items
+    party.status, kids.status = "spaeter", "spaeter"
+    split = runner._estimates(ev, {}, {}, 54.0)[id(party)]["split"]
+    assert split["title"] == "Auto Kinder" and split["soc"] > cfg.reserve_soc and split["time"] < "2026-10-16T15:30"
 
 
 def _view(state="away", soc=None, start="2026-10-12T06:05:00Z", end="2026-10-12T08:00:00Z", deadline="2026-10-12T08:00:00Z",
