@@ -633,6 +633,36 @@ def test_watch_unplugged_warns_once_shortly_before_start(env):
     assert len([m for m in srv.notified if "nicht angesteckt" in m]) == 1
 
 
+def test_unknown_street_is_estimated_to_the_town_and_a_wrong_postal_code_is_rejected(env):
+    srv, cfg, runner, state, ors, store = env
+    from types import SimpleNamespace as NS
+    full = "Nebenweg 20, 12345 Neu Musterdorf"
+    runner._home = lambda: (52.0, 13.0)
+    runner._route = lambda a, b: Route(60, 50)
+
+    def geocode(text):
+        if text == full:
+            return Place(52.4, 13.9, "Neu Musterdorf, BB, Germany", 0.6, "locality")
+        return Place(53.0, 14.0, "Nebenweg 20, Anderswo", 1.0, "address", "99999")
+
+    ors.geocode = geocode
+    route, err, label = runner.resolve(NS(location="Nebenweg 20, 12345 Altdorf"))
+    assert route is None                                               # only an address with another postal code
+    route, err, label = runner.resolve(NS(location=full))
+    assert route.town and route.estimated and label.startswith("Neu Musterdorf")
+
+
+def test_watch_unplugged_waits_until_the_car_is_back_from_a_trip(env):
+    srv, cfg, runner, state, ors, store = env
+    trip = {"depart": "2026-10-12T05:50:00Z", "back_home": "2026-10-12T06:30:00Z"}
+    runner._state = {"items": [trip]}
+    runner.watch(_view(start="2026-10-12T06:05:00Z"))
+    assert srv.notified == []
+    trip["back_home"] = "2026-10-12T05:55:00Z"                         # back again: still unplugged is worth a push
+    runner.watch(_view(start="2026-10-12T06:05:00Z"))
+    assert len(srv.notified) == 1
+
+
 def test_watch_dry_run_and_busy_send_nothing(env):
     srv, cfg, runner, state, ors, store = env
     cfg.dry_run = True

@@ -43,6 +43,7 @@
  "planner.cls.keyword_train": "Stichwort Bahn",
  "planner.cls.rule": "Regel {rule}",
  "planner.estimated_route": "Luftlinie x 1,3 statt Routing",
+ "planner.town_estimate": "Straße unbekannt, bis zur Ortsmitte geschätzt",
  "planner.later": "liegt mehr als {h} h nach dem vorigen Auto-Termin",
  "planner.manual_off": "per Oberfläche: kein Auto",
  "planner.manual_target": "Ziel manuell, Fahrzeit angenommen ({min} min)",

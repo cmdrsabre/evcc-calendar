@@ -102,7 +102,7 @@ def evaluate(events: list, now: datetime, cfg, capacity_kwh: float, min_soc: flo
             it.target_alone, _ = _target(it.need_soc, cfg.reserve_soc)
             drive = timedelta(minutes=route.duration_min)
             if route.estimated:
-                it.detail = T("planner.estimated_route")
+                it.detail = T("planner.town_estimate" if route.town else "planner.estimated_route")
         # charge buffer: evcc tends to finish a few minutes late, more so when cold (known temperature below the threshold)
         extra = cfg.charge_buffer_min + (cfg.cold_buffer_min if it.temp_c is not None and it.temp_c < cfg.temp_threshold_c else 0.0)
         it.depart = e.start - drive

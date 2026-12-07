@@ -50,6 +50,7 @@ class Place:
     label: str = ""
     confidence: float = 0.0
     layer: str = ""
+    postalcode: str = ""
 
 
 @dataclass
@@ -58,6 +59,7 @@ class Route:
     duration_min: float      # one-way travel time
     estimated: bool = False  # True = straight-line distance x factor instead of routing
     dest: Optional[tuple] = None   # (lat, lon) of the destination when known (needed for tour legs)
+    town: bool = False       # True = street unknown, routed to the town centre
 
 
 @dataclass

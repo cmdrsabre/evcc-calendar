@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.8.1
+- Fix: city names of several words were cut after the first word before geocoding ("Neu Musterdorf" became "Neu"), and street names with a separate word like "Neue Straße" lost their name; both could match some other street with the same house number. The location text is now searched as written first, the cut-out address only second; a hit with a different postal code is rejected. For a hyphenated "town-district" the town alone is tried too. If the street is unknown but postal code and town are written, the distance is estimated to the town centre and marked as estimated.
+- Fix: no "car not plugged in" push while the car is out on an earlier appointment, and the card shows the charging window starting only once it is back.
 - Appointment cards show the expected charge levels with the charging window ("Planned charge: 30 % → 60 %, …"), also for appointments that follow one without charging need.
 - MQTT for Home Assistant (with `publish`): the next three appointments as sensors with details (no addresses), a problem sensor, all announced through MQTT discovery. With the new `evcc.mqtt.control` (default off) Home Assistant can also switch preheating, set the charge target and car / no car, and press "check now" (always a dry run).
 - A push goes out as soon as the car is plugged in with a charge limit below `vehicle_limit_min`, whether or not a charge is planned (at most every 12 h; before, only when a planned charge needed more).

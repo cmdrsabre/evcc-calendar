@@ -43,6 +43,7 @@
  "planner.cls.keyword_train": "Keyword train",
  "planner.cls.rule": "Rule {rule}",
  "planner.estimated_route": "Straight-line distance x 1.3 instead of routing",
+ "planner.town_estimate": "Street unknown, estimated to the town centre",
  "planner.later": "is more than {h} h after the previous car event",
  "planner.manual_off": "via UI: no car",
  "planner.manual_target": "Target set manually, travel time assumed ({min} min)",
