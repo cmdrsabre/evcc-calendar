@@ -21,6 +21,7 @@ from .store import Store
 
 log = logging.getLogger("evccplan")
 GOOD_LAYERS = ("address", "venue")
+TOWN_LAYERS = ("locality", "localadmin")
 
 
 PUSH_RETRY_S = 300          # after a failed push `watch` waits this long before trying the same notice again
@@ -99,25 +100,36 @@ class Runner:
             return hit or None
         p = self._ors_call(lambda: self.ors.geocode(query))
         self.store.cache_put(key, ({"lat": p.lat, "lon": p.lon, "label": p.label,
-                                    "confidence": p.confidence, "layer": p.layer} if p else {}))
+                                    "confidence": p.confidence, "layer": p.layer, "postalcode": p.postalcode} if p else {}))
         return self.store.cache_get(key) or None
 
     def resolve(self, event) -> tuple:
         """-> (Route|None, error text|None, place name)"""
         if not self.ors:
             return None, self._t("ors_key_missing"), ""
-        best_note = ""
+        best_note, town = "", None
+        plz, city = address.plz_city(event.location)
+
+        def to(g, **kw):
+            dest = (g["lat"], g["lon"])
+            return dataclasses.replace(self._route(home, dest), dest=dest, **kw), None, g["label"]
+
         try:
             home = self._home()
             for q in address.candidates(event.location):
                 g = self._geocode(q)
                 if not g:
                     continue
-                if g["layer"] in GOOD_LAYERS and g["confidence"] >= self.cfg.ors_min_confidence:
-                    dest = (g["lat"], g["lon"])
-                    return dataclasses.replace(self._route(home, dest), dest=dest), None, g["label"]
+                other_plz = bool(plz and g.get("postalcode") and g["postalcode"] != plz)
+                if g["layer"] in GOOD_LAYERS and g["confidence"] >= self.cfg.ors_min_confidence and not other_plz:
+                    return to(g)
+                if (g["layer"] in TOWN_LAYERS and city and not other_plz
+                        and g["label"].split(",")[0].strip().casefold() == city.casefold()):
+                    town = town or g
                 best_note = best_note or self._t("best_hit", label=g["label"], layer=g["layer"],
                                                  conf="%.1f" % g["confidence"])
+            if town:                      # street unknown, but postal code and town are written there: estimate with the centre
+                return to(town, estimated=True, town=True)
         except OrsDown as exc:
             return None, self._t("ors_unreachable", detail=exc), ""
         if best_note:
@@ -378,7 +390,7 @@ class Runner:
             when = lambda dt: planner._fmt(dt, tz)
             notices = []
             if view["state"] == "away":
-                if now >= w_start - timedelta(minutes=UNPLUGGED_LEAD_MIN):
+                if now >= w_start - timedelta(minutes=UNPLUGGED_LEAD_MIN) and not self._on_trip(now, w_start):
                     notices.append(Notice("unplugged:%s" % view["deadline"], self._t(
                         "unplugged", soc="%d" % round(target), time=when(deadline), start=when(w_start))))
             elif view.get("soc") is not None:
@@ -410,6 +422,14 @@ class Runner:
             log.exception("Watch failed")
         finally:
             self._lock.release()
+
+    def _on_trip(self, now, w_start) -> bool:
+        """The car is out, or leaves before the charge starts, on a planned trip: not plugged in is expected until it is back."""
+        for it in (self.last() or {}).get("items") or []:
+            depart, back = planner._parse(it.get("depart")), planner._parse(it.get("back_home"))
+            if depart and back and depart <= max(now, w_start) and now < back:
+                return True
+        return False
 
     def watch_limit(self, snap: dict) -> None:
         """Push as soon as the car is plugged in with a charge limit below `vehicle_limit_min`, plan or not.
@@ -702,5 +722,5 @@ def _item_dict(i, charge_est=None) -> dict:
         "leg_in_km": None if not i.leg_in else round(i.leg_in.distance_km, 1),
         "leg_in_min": None if not i.leg_in else round(i.leg_in.duration_min),
         "arrival_soc": _r1(i.arrival_soc),
-        "depart": _iso(i.depart), "precond": None,
+        "depart": _iso(i.depart), "back_home": _iso(i.back_home), "precond": None,
     }

@@ -126,6 +126,9 @@ Once a minute the service checks the cached live status from evcc (no planning r
 
 If a push fails, the same message is tried again only after 5 minutes. Overlapping car appointments are planned for the longest of the trips, with the deadline of the one that has to leave first.
 
+## Addresses
+The location of an appointment is searched with OpenRouteService as written, then as the street address cut out of it. A hit with a different postal code is not used. If the street is unknown but the location names postal code and town, the service plans with the town centre and marks the distance as estimated.
+
 ## Failure handling
 - **evcc not responding:** 3 attempts per run. Then a push "ALARM: evcc ist nicht erreichbar" via Home Assistant (at most every 6 h) and a red notice on the status page. The plan is not changed.
 - **Calendar not readable:** 3 attempts. Then the service continues with the last read appointments and still serves evcc, with a red notice on the status page and, if possible, a push. Without a stored state (first start) the run aborts with an error.

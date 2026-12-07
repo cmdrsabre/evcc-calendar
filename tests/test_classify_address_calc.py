@@ -53,8 +53,19 @@ def test_multiword_rule():
 ])
 def test_address_prefilter_real_locations(text, first):
     c = address.candidates(text)
-    assert c[0] == first
+    assert c[-1] == first                  # after the text as it is
     assert len(c) <= 2
+
+
+def test_address_keeps_a_city_of_several_words():
+    for text in ("Hauptstraße 20, 12345 Neu Musterdorf, Deutschland", "Hauptstraße 20\n12345 Neu Musterdorf Deutschland"):
+        assert address.candidates(text)[-1] == "Hauptstraße 20, 12345 Neu Musterdorf"
+    assert address.candidates("Alte Dorf Straße 20, 12345 Neu Musterdorf")[-1] == "Alte Dorf Straße 20, 12345 Neu Musterdorf"
+    assert address.candidates("Neue Str. 5")[0] == "Neue Str. 5"
+
+
+def test_address_drops_the_district_from_a_hyphenated_town_as_last_try():
+    assert address.candidates("Nebenweg 20, 12345 Alt-Musterdorf-Neuheim, Deutschland")[-1] == "Nebenweg 20, 12345 Alt-Musterdorf"
 
 
 def test_address_without_plz_and_free_text():

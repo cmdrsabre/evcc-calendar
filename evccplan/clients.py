@@ -300,7 +300,7 @@ class OrsClient:
         p = f.get("properties") or {}
         lon, lat = f["geometry"]["coordinates"][:2]
         return Place(lat=lat, lon=lon, label=p.get("label") or "", confidence=float(p.get("confidence") or 0),
-                     layer=p.get("layer") or "")
+                     layer=p.get("layer") or "", postalcode=p.get("postalcode") or "")
 
     def route(self, a: tuple, b: tuple) -> Route:
         """a, b = (lat, lon)."""

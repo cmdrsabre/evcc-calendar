@@ -473,7 +473,13 @@
   // "Planned charge a % → b %, from - to (+n late)" instead of "charged by": levels and charging window, delay against the plan time.
   function setReadyLine(c, it, view) {
     if (!view || !view.window || !view.window.start || !it.ready_by || view.state === 'done') return;
-    const f = S.fmt, a = d(view.window.start), b = d(view.window.end);
+    // the car cannot charge while it is out on an earlier trip: the window starts when it is back
+    const b = d(view.window.end);
+    let a = d(view.window.start);
+    for (const o of items()) {
+      if (o.key !== it.key && o.depart && o.back_home && d(o.depart) <= a && a < d(o.back_home) && d(o.back_home) < b) a = d(o.back_home);
+    }
+    const f = S.fmt;
     const sameDay = f.dayKey.format(a) === f.dayKey.format(b);
     const late = Math.round((b - d(it.ready_by)) / 60000);
     c.ready.replaceChildren(icon('clock'), t('ui.card.charged_from_to', { from: num(Math.round(view.start_soc)), to: num(view.target), start: f.short.format(a), end: (sameDay ? f.time : f.short).format(b) })

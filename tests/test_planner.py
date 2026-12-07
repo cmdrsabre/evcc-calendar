@@ -375,3 +375,11 @@ def test_routes_without_destination_are_never_a_tour():
     d = datetime(2026, 10, 13, 11, 0, tzinfo=UTC)
     r = run([ev("a", "Uni", d), ev("b", "Uni", d + timedelta(hours=1))], {"a": Route(45, 50), "b": Route(45, 50)})
     assert r.items[0].tour_size == 1 and r.items[1].leg_from == ""
+
+
+def test_short_trip_before_a_long_one_charges_ahead_of_its_departure():
+    kids = ev("k", "Auto Kinder", datetime(2026, 10, 13, 15, 30, tzinfo=UTC), hours=0.5)
+    evening = ev("s", "Uni Auto", datetime(2026, 10, 13, 20, 0, tzinfo=UTC), hours=2)
+    r = run([kids, evening], {"k": Route(1.7, 6), "s": Route(51, 49)}, min_soc=12)
+    # too little time after the return: part of the evening charge is due before the first departure
+    assert r.desired.item.event.uid == "k" and r.desired.soc > 12 and r.desired.time < kids.start
