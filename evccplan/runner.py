@@ -425,10 +425,11 @@ class Runner:
             self._lock.release()
 
     def _on_trip(self, now, w_start) -> bool:
-        """The car is out, or leaves before the charge starts, on a planned trip: not plugged in is expected until it is back."""
+        """The car is out, or leaves before the charge starts, on a planned trip: not plugged in is expected until it is back
+        and has had `return_buffer_min` to be plugged in."""
         for it in (self.last() or {}).get("items") or []:
             depart, back = planner._parse(it.get("depart")), planner._parse(it.get("back_home"))
-            if depart and back and depart <= max(now, w_start) and now < back:
+            if depart and back and depart <= max(now, w_start) and now < back + timedelta(minutes=self.cfg.return_buffer_min):
                 return True
         return False
 

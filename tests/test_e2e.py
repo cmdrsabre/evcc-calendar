@@ -672,7 +672,7 @@ def test_watch_unplugged_waits_until_the_car_is_back_from_a_trip(env):
     runner._state = {"items": [trip]}
     runner.watch(_view(start="2026-10-12T06:05:00Z"))
     assert srv.notified == []
-    trip["back_home"] = "2026-10-12T05:55:00Z"                         # back again: still unplugged is worth a push
+    trip["back_home"] = "2026-10-12T05:20:00Z"                         # back for longer than the return buffer: worth a push
     runner.watch(_view(start="2026-10-12T06:05:00Z"))
     assert len(srv.notified) == 1
 
