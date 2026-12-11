@@ -630,6 +630,17 @@ def test_later_estimate_shows_the_part_to_charge_before_a_trip_inside_its_window
     party.status, kids.status = "spaeter", "spaeter"
     split = runner._estimates(ev, {}, {}, 54.0)[id(party)]["split"]
     assert split["title"] == "Auto Kinder" and split["soc"] > cfg.reserve_soc and split["time"] < "2026-10-16T15:30"
+    assert split["back"] == _iso_z(kids.back_home + timedelta(minutes=cfg.return_buffer_min)) and split["after"] < split["soc"]
+    # the same as the planned head, behind a trip whose ready time has passed; out on it: the window starts at return + buffer
+    party.status, kids.status, ev.desired = "geplant", "zu_spaet", None
+    assert runner._estimates(ev, {}, {}, 54.0)[id(party)]["split"] == split
+    away = kids.back_home + timedelta(minutes=cfg.return_buffer_min)
+    view = runner._estimates(ev, {}, {}, 54.0, away)[id(party)]
+    assert "split" not in view and view["window"]["start"] >= _iso_z(away)
+
+
+def _iso_z(dt):
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _view(state="away", soc=None, start="2026-10-12T06:05:00Z", end="2026-10-12T08:00:00Z", deadline="2026-10-12T08:00:00Z",
@@ -675,6 +686,22 @@ def test_watch_unplugged_waits_until_the_car_is_back_from_a_trip(env):
     trip["back_home"] = "2026-10-12T05:20:00Z"                         # back for longer than the return buffer: worth a push
     runner.watch(_view(start="2026-10-12T06:05:00Z"))
     assert len(srv.notified) == 1
+
+
+def test_watch_remembers_a_trip_the_calendar_no_longer_returns(env):
+    srv, cfg, runner, state, ors, store = env
+    state["now"] = datetime(2026, 10, 12, 9, 30, tzinfo=UTC)          # out at "Besprechung Tim", back about 11:10Z
+    runner.run()
+    srv.calendar = [c for c in CAL if "Rosenstraße" not in c[3]]        # ended: the calendar drops it
+    state["now"] = datetime(2026, 10, 12, 10, 40, tzinfo=UTC)
+    runner.run()
+    view = dict(start="2026-10-12T10:45:00Z", end="2026-10-12T14:00:00Z", deadline="2026-10-12T14:00:00Z")
+    runner.watch(_view(**view))
+    assert not [m for m in srv.notified if "nicht angesteckt" in m]
+    state["now"] = datetime(2026, 10, 12, 11, 50, tzinfo=UTC)          # back + return buffer passed
+    runner.run()
+    runner.watch(_view(**dict(view, start="2026-10-12T11:55:00Z")))
+    assert len([m for m in srv.notified if "nicht angesteckt" in m]) == 1
 
 
 def test_watch_dry_run_and_busy_send_nothing(env):
@@ -861,3 +888,12 @@ def test_charge_estimate_for_an_appointment_behind_a_head_without_charging_need(
     runner = Runner(Config(), Store(":memory:"), None, None, None)
     view = runner._estimates(NS(items=[item], desired=None), {}, {}, 54.0)[id(item)]
     assert view["target"] == 65 and view["start_soc"] == Config().reserve_soc and view["window"]["start"] < view["window"]["end"]
+
+
+def test_plan_set_push_names_the_part_before_a_trip(env):
+    srv, cfg, runner, state, ors, store = env
+    est = runner._estimates
+    split = {"soc": 45, "time": "2026-10-12T07:30:00Z", "title": "Auto Kinder", "back": "2026-10-12T08:35:00Z", "after": 44}
+    runner._estimates = lambda ev, *a: {k: dict(v or {}, split=split) for k, v in est(ev, *a).items()}
+    runner.run()
+    assert any("Davor auf 45 %" in m and "44 %" in m for m in srv.notified)

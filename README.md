@@ -188,7 +188,8 @@ the last one with bug fixes. Version 1.0 would be the open-source release.
 
 | Version | Highlights |
 |---|---|
-| [0.8.1](CHANGELOG.md#081) (current) | Optional preconditioning through a Home Assistant climate entity, with extra charging time and minimum charging while heating; MQTT discovery for Home Assistant with the next appointments and optional commands |
+| [0.8.2](CHANGELOG.md#082) (current) | Fix: unplugged push after a trip ended in the calendar; charge split before a trip on the next appointment |
+| [0.8.1](CHANGELOG.md#081) | Optional preconditioning through a Home Assistant climate entity, with extra charging time and minimum charging while heating; MQTT discovery for Home Assistant with the next appointments and optional commands |
 | [0.8.0](CHANGELOG.md#080) | Optional MQTT: live status from evcc's topics instead of polling, next plan published for Home Assistant |
 | [0.7.1](CHANGELOG.md#071) | Fix: OpenRouteService moved to `api.heigit.org`, geocoding and routes work again |
 | [0.7.0](CHANGELOG.md#070) | Lateness warnings respect the charge buffer, single status chip, evcc button, notification routing tab with quiet hours, car charge limit raised via Home Assistant |

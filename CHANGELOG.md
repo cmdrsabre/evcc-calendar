@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.2
+- Fix: no "car not plugged in" push after an appointment ended in the calendar while the car is still out. Started trips are remembered until return plus `return_buffer_min`.
+- The charging window of the next planned appointment starts only once the car is back plus `return_buffer_min`, also when the calendar no longer lists the trip.
+- An earlier trip inside the window is now also shown on the card of the next planned appointment ("12 % → 45 % by 15:24 (before the trip), then 44 % → 85 % 16:35 – 18:55") and added to the "plan set" push. The second part starts after return plus buffer.
+
 ## 0.8.1
 - New `return_buffer_min` (default 30, also in the Settings tab): between chained appointments the return is assumed this much later, so more is charged before the earlier trip and a late departure or return does not leave you short.
 - A plan past its time that evcc is still charging is no longer replaced by the next one.
