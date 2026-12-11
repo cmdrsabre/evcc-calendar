@@ -483,7 +483,7 @@
     const sameDay = f.dayKey.format(a) === f.dayKey.format(b);
     const late = Math.round((b - d(it.ready_by)) / 60000);
     const s = view.split;                           // part of it has to be charged before a trip inside the window
-    const text = s ? t('ui.card.charged_split', { from: num(Math.round(view.start_soc)), mid: num(s.soc), until: f.short.format(d(s.time)), trip: s.title, to: num(view.target), start: f.time.format(d(s.back)), end: f.time.format(b) })
+    const text = s ? t('ui.card.charged_split', { from: num(Math.round(view.start_soc)), mid: num(s.soc), until: f.short.format(d(s.time)), trip: s.title, after: num(s.after ?? s.soc), to: num(view.target), start: f.time.format(d(s.back)), end: f.time.format(b) })
       : t('ui.card.charged_from_to', { from: num(Math.round(view.start_soc)), to: num(view.target), start: f.short.format(a), end: (sameDay ? f.time : f.short).format(b) });
     c.ready.replaceChildren(icon('clock'), text
       + (late >= 3 ? ' (' + t('ui.card.late', { m: minutesText(late) }) + ')' : ''));

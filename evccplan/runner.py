@@ -319,7 +319,15 @@ class Runner:
         last_set = self.store.get("last_set")
         action = planner.reconcile(ev.desired, current, last_set, now, cfg.language,
                                    charging_plan=lp.get("planActive") is True and lp.get("connected") is True)
-        ests = self._estimates(ev, state, lp, float(capacity))
+        # the calendar drops an appointment once it ended, but the car is only back later: remember started trips
+        # until return + buffer, for the unplugged push and the charge window
+        buf = timedelta(minutes=cfg.return_buffer_min)
+        trips = {(_iso(i.depart), _iso(i.back_home)) for i in ev.items if i.depart and i.back_home and i.depart <= now}
+        trips = {t for t in trips | {(t["depart"], t["back_home"]) for t in self.store.get("trips", [])}
+                 if planner._parse(t[1]) + buf > now}
+        self.store.put("trips", [{"depart": d, "back_home": b} for d, b in sorted(trips)])
+        away = max((planner._parse(b) + buf for _, b in trips), default=None)
+        ests = self._estimates(ev, state, lp, float(capacity), away)
         res["items"] = [_item_dict(i, ests.get(id(i))) for i in ev.items]
         if heats:
             for it, d in zip(ev.items, res["items"]):
@@ -358,6 +366,11 @@ class Runner:
                         text += " " + self._t("plan_set_no_charge_needed", soc="%d" % round(soc_now))
                     else:
                         text += self._cost_text(state, lp, ev.desired.soc, float(capacity))
+                    split = (ests.get(id(ev.desired.item)) or {}).get("split")
+                    if split:
+                        text += " " + self._t("plan_set_split", soc="%d" % split["soc"], until=planner._fmt(
+                            planner._parse(split["time"]), cfg.timezone), trip=split["title"], after="%d" % split["after"],
+                            start=planner._fmt(planner._parse(split["back"]), cfg.timezone))
                     notices.append(Notice("set:%d:%s" % (ev.desired.soc, _iso(ev.desired.time)), text, level="info"))
                 else:
                     notices.append(Notice("del:%s" % (last_set or {}).get("time"),
@@ -427,7 +440,7 @@ class Runner:
     def _on_trip(self, now, w_start) -> bool:
         """The car is out, or leaves before the charge starts, on a planned trip: not plugged in is expected until it is back
         and has had `return_buffer_min` to be plugged in."""
-        for it in (self.last() or {}).get("items") or []:
+        for it in ((self.last() or {}).get("items") or []) + self.store.get("trips", []):
             depart, back = planner._parse(it.get("depart")), planner._parse(it.get("back_home"))
             if depart and back and depart <= max(now, w_start) and now < back + timedelta(minutes=self.cfg.return_buffer_min):
                 return True
@@ -562,9 +575,11 @@ class Runner:
             notices.append(Notice("noteffective:%s" % last_set["time"],
                                   self._t("not_effective", soc=last_set["soc"], time=planner._fmt(t, self.cfg.timezone)), ttl_hours=12))
 
-    def _estimates(self, ev, state: dict, lp: dict, capacity: float) -> dict:
-        """Window and cost estimate per planned, chained or later calendar item (id(item) -> view); never raises."""
+    def _estimates(self, ev, state: dict, lp: dict, capacity: float, away=None) -> dict:
+        """Window and cost estimate per planned, chained or later calendar item (id(item) -> view); never raises.
+        `away`: the car is out on a trip and can charge from then on (return + buffer)."""
         out: dict = {}
+        buf = timedelta(minutes=self.cfg.return_buffer_min)
         try:
             chain = [i for i in ev.items if i.status in ("geplant", "verkettet")]
             known = lp.get("connected") is True and isinstance(lp.get("vehicleSoc"), (int, float))
@@ -573,12 +588,15 @@ class Runner:
                     continue                       # follower of a tour: the car does not come home, nothing to charge
                 target = float(ev.desired.soc) if k == 0 and ev.desired else float(it.target_chain)
                 if k == 0:
-                    start, earliest = (float(lp["vehicleSoc"]) if known else float(self.cfg.reserve_soc)), None
+                    start, earliest = (float(lp["vehicleSoc"]) if known else float(self.cfg.reserve_soc)), away
                     guess = not known
                 else:
                     prev = chain[k - 1]            # last appointment of the previous tour: the car is back home after it
-                    start, earliest, guess = prev.home_soc, prev.back_home, True
-                out[id(it)] = chargeview.estimate_view(target, start, it.ready_by, capacity, self.cfg, state, earliest, guess)
+                    start, earliest, guess = prev.home_soc, prev.back_home + buf, True
+                view = chargeview.estimate_view(target, start, it.ready_by, capacity, self.cfg, state, earliest, guess)
+                if view and k == 0:
+                    self._split_for_trip(view, it, ev.items, target, capacity)
+                out[id(it)] = view
             # not planned yet (outside the chain window, or "auto" behind a head that needs no charge): estimate each on its own,
             # car back at the reserve
             for it in ev.items:
@@ -597,17 +615,19 @@ class Runner:
         """A trip inside the window of a later charge: show what the planner will do once the two are chained, i.e.
         charge a part before that departure. shortcut: only the last trip before it, not a whole chain of them."""
         start = planner._parse(view["window"]["start"])
-        trips = [p for p in items if p is not it and p.status in ("spaeter", "auto") and p.need_soc is not None
+        trips = [p for p in items if p is not it and p.status in ("spaeter", "auto", "zu_spaet") and p.need_soc is not None
                  and p.back_home and p.depart < it.depart and start < p.back_home < it.ready_by]
         if not trips:
             return
         p = max(trips, key=lambda x: x.back_home)
-        gain = calc.charge_gain_soc((it.ready_by - p.back_home).total_seconds() / 3600.0 - self.cfg.return_buffer_min / 60.0, capacity,
+        back = p.back_home + timedelta(minutes=self.cfg.return_buffer_min)       # charging goes on from here
+        gain = calc.charge_gain_soc((it.ready_by - back).total_seconds() / 3600.0, capacity,
                                     self.cfg.charge_power_kw, self.cfg.charge_loss_margin)
         before = target - gain + p.need_soc
-        if before > self.cfg.reserve_soc:
-            view["split"] = {"soc": min(100, calc.ceil5(before)), "time": _iso(p.ready_by), "title": p.event.title,
-                             "back": _iso(p.back_home)}
+        if before > max(self.cfg.reserve_soc, view.get("start_soc") or 0):
+            mid = min(100, calc.ceil5(before))
+            view["split"] = {"soc": mid, "time": _iso(p.depart), "title": p.event.title, "back": _iso(back),
+                             "after": max(0, round(mid - p.need_soc))}
 
     def _money(self, value: float, currency: str) -> str:
         text = "%.2f" % value
